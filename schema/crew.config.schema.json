@@ -25,6 +25,13 @@
       "oneOf": [{ "type": "string" }, { "type": "array", "items": { "type": "string" } }]
     },
     "reviewRounds": { "type": "integer", "minimum": 1, "default": 2, "description": "Rounds before a human decides. A round past this is two agents disagreeing." },
+    "digest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "recentDays": { "type": "integer", "minimum": 1, "default": 30, "description": "A piece of work untouched for longer than this is folded into one line of the digest." }
+      }
+    },
     "models": {
       "type": "object",
       "additionalProperties": { "type": "string" },

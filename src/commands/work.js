@@ -23,7 +23,7 @@ const USAGE = `usage: crew work                  every piece of work, with its t
        crew work <slug> answer <c1|r1> <answer…>   the person's answer to a challenge point or a raised question
        crew work <slug> order <id,id,…>   the order to build in
        crew work <slug> pilot <id|none>   build this one first; the rest wait until it is done
-       crew work <slug> decide <text…> [--why <why…>]   record a decision the person made, as they made it`;
+       crew work <slug> decide <text…> [--why <why…>] [--replaces <d1|b1>]   record a decision the person made, as they made it`;
 
 /**
  * The checkout that holds the real work files. A worker runs in a worktree
@@ -33,12 +33,47 @@ export const mainRoot = (cfg) => worktrees(cfg.root)[0]?.path ?? cfg.root;
 
 export const workPath = (root, slug) => join(root, WORK_DIR, `${slug}.json`);
 
-/** Write a work file back, without what readWorks adds from its name and time. */
+const today = () => new Date().toISOString().slice(0, 10);
+
+/**
+ * Write a work file back, without what readWorks adds from its name and time,
+ * and with the date it was last changed. That date is kept in the file
+ * because a clone or a checkout resets every file's modified time.
+ */
 export const saveWork = (root, work) => {
-  const stored = { ...work };
+  const stored = { ...work, touched: today() };
   delete stored.slug;
   delete stored.updated;
   writeFileSync(workPath(root, work.slug), `${JSON.stringify(stored, null, 2)}\n`);
+};
+
+/** When a work last moved, as an ISO date: the latest date it records, else its file's time. */
+export const lastActive = (work) => {
+  const dates = [work.touched, work.brief?.approved, ...list(work.decisions).map((d) => d.at)];
+  const known = dates.filter((d) => typeof d === 'string').sort();
+  if (known.length) return known.at(-1);
+  return work.updated ? new Date(work.updated).toISOString().slice(0, 10) : null;
+};
+
+// The brief's decided lines are b1, b2…; decisions recorded later are d1, d2….
+const decisionRefs = (work) =>
+  list(work.decisions).map((d, i) => Object.assign({ ref: d.id ?? `d${i + 1}` }, d));
+
+/**
+ * What still stands: the brief's decided lines and the later decisions, less
+ * any that a later decision replaced. Over a long project most early choices
+ * get revisited, and a summary that shows both sides of one is worse than none.
+ */
+export const currentDecisions = (work) => {
+  const decisions = decisionRefs(work);
+  const replaced = new Set(decisions.map((d) => d.replaces).filter(Boolean));
+  return {
+    brief: list(work.brief?.decided)
+      .map((text, i) => ({ ref: `b${i + 1}`, text }))
+      .filter((d) => !replaced.has(d.ref)),
+    decisions: decisions.filter((d) => !replaced.has(d.ref)),
+    replaced: replaced.size,
+  };
 };
 
 /** Questions raised during the build that the person has not answered, holding these task ids. */
@@ -131,8 +166,19 @@ export const card = (cfg, work, tasks) => {
   row('shape', [brief.shape ?? '?', ...list(brief.target).map(where)].join('  '));
   row('direction', brief.direction ?? '?');
   rows('not', brief.rejected, (r) => (typeof r === 'string' ? r : `${r.option} — ${r.why}`));
-  rows('from you', brief.decided);
-  rows('decided', work.decisions, (d) => `${d.at}  ${d.text}${d.why ? ` — ${d.why}` : ''}`);
+  const decisions = decisionRefs(work);
+  const replacedBy = (ref) => decisions.find((d) => d.replaces === ref)?.ref;
+  const gone = (ref) => (replacedBy(ref) ? `   (replaced by ${replacedBy(ref)})` : '');
+  rows(
+    'from you',
+    list(brief.decided).map((d, i) => `b${i + 1}. ${d}${gone(`b${i + 1}`)}`),
+  );
+  rows(
+    'decided',
+    decisions,
+    (d) =>
+      `${d.ref}. ${d.at}  ${d.text}${d.why ? ` — ${d.why}` : ''}${d.replaces ? `   (replaces ${d.replaces})` : ''}${gone(d.ref)}`,
+  );
   rows('exploring', brief.exploring, (x) => `${x}   (said, not decided)`);
 
   const challenge = work.challenge;
@@ -200,7 +246,11 @@ const answer = (cfg, work, [ref, ...words]) => {
  * is made: a decision that lives only in the chat is lost at the next
  * compaction or the next tangent.
  */
-const decide = (cfg, work, words) => {
+const decide = (cfg, work, args) => {
+  const words = [...args];
+  const r = words.indexOf('--replaces');
+  const replaces = r < 0 ? null : (words[r + 1] ?? '');
+  if (r >= 0) words.splice(r, 2);
   const at = words.indexOf('--why');
   const text = (at < 0 ? words : words.slice(0, at)).join(' ').trim();
   const why =
@@ -210,14 +260,27 @@ const decide = (cfg, work, words) => {
           .slice(at + 1)
           .join(' ')
           .trim();
-  if (!text) {
+  if (!text || replaces === '') {
     console.error(USAGE);
     return 2;
   }
-  const entry = { at: new Date().toISOString().slice(0, 10), text, ...(why && { why }) };
+  const refs = [
+    ...list(work.brief?.decided).map((_, i) => `b${i + 1}`),
+    ...decisionRefs(work).map((d) => d.ref),
+  ];
+  if (replaces && !refs.includes(replaces)) {
+    console.error(
+      `work: ${work.slug} has no decision ${replaces} (crew work ${work.slug} lists them)`,
+    );
+    return 1;
+  }
+  const id = `d${list(work.decisions).length + 1}`;
+  const entry = { id, at: today(), text, ...(why && { why }), ...(replaces && { replaces }) };
   work.decisions = [...list(work.decisions), entry];
   saveWork(cfg.root, work);
-  console.log(`work: ${work.slug} decided: ${text}`);
+  console.log(
+    `work: ${work.slug} ${id} decided: ${text}${replaces ? ` (replaces ${replaces})` : ''}`,
+  );
   return 0;
 };
 
@@ -300,7 +363,7 @@ export const run = (cfg, [slug, verb, ...rest] = []) => {
     setField(t.path, 'status', 'approved');
     logEvent(cfg, [t.path, 'spec']);
   }
-  work.brief = { ...work.brief, approved: new Date().toISOString().slice(0, 10) };
+  work.brief = { ...work.brief, approved: today() };
   work.stage = 'build';
   saveWork(cfg.root, work);
   renderBoard(cfg);

@@ -445,8 +445,9 @@ built inline.
   that lives only in this conversation is gone at the next compaction, or
   buried under the next tangent.
 - **The person changes their mind about this work** — that is not a detour.
-  Record the new decision with `decide`, then go back to step 1 with what
-  changed.
+  Record the new decision with `decide --replaces <d2|b1>`, naming the one it
+  overturns (`crew work <slug>` lists them by id), so the digest stops
+  showing the old one as current. Then go back to step 1 with what changed.
 
 Never pick up the new thing yourself because you happen to have the context.
 That is the drift the first rule exists to stop.

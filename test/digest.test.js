@@ -87,7 +87,7 @@ test('a work whose tasks are all done drops out of the digest', () => {
   assert.equal(data.active, null);
 });
 
-test('never more than 60 lines, and the last one says what was cut', () => {
+test('a project years deep stays under 60 lines, each section capped with what it left out', () => {
   const root = sandbox();
   const decisions = Array.from({ length: 50 }, (_, i) => ({ at: '2026-12-01', text: `d${i}` }));
   for (let i = 0; i < 20; i++) {
@@ -100,9 +100,59 @@ test('never more than 60 lines, and the last one says what was cut', () => {
       challenge: { points: [{ q: `q for ${slug}` }] },
     });
   }
-  const lines = digestText(digestData(config(root))).split('\n');
+  const text = digestText(digestData(config(root)));
+  const lines = text.split('\n');
   assert.ok(lines.length <= MAX_LINES, `${lines.length} lines`);
-  assert.match(lines.at(-1), /\(cut: \d+ line\(s\) of .* — run crew digest <slug>\)/);
+  assert.match(text, /… 5 more: crew board, or crew digest <slug>/);
+  assert.match(text, /… 10 more: crew work/);
+  assert.match(text, /b2 {3}\(from the brief\)\n {2}… 7 more: crew digest w\d\d/);
+  assert.match(text, /… 45 earlier: crew digest w\d\d\n {2}2026-12-01 {2}d45/);
+});
+
+test('work untouched past recentDays folds into one line, but what it waits on still shows', () => {
+  const root = sandbox();
+  writeWork(root, 'new', { title: 'New', stage: 'build', touched: '2026-12-01' });
+  writeWork(root, 'old', {
+    title: 'Old',
+    stage: 'spec',
+    touched: '2024-02-03',
+    challenge: { points: [{ q: 'Still wanted?' }] },
+  });
+  writeWork(root, 'older', { title: 'Older', stage: 'spec', touched: '2023-01-01' });
+  writeTask(root, '040-a.md', spec('040', 'draft', 'old'));
+  const data = digestData(config(root), new Date('2026-12-05'));
+  assert.deepEqual(
+    data.works.map((w) => w.slug),
+    ['new'],
+  );
+  assert.equal(data.active.slug, 'new');
+  const text = digestText(data);
+  assert.match(
+    text,
+    /2 quieter piece\(s\) of work, untouched for over 30 days \(the oldest since 2023-01-01\): crew work/,
+  );
+  assert.match(text, /⚑ Old c1: Still wanted\?/);
+  assert.doesNotMatch(text, /draft task\(s\) not yet approved/);
+});
+
+test('replaced decisions leave the digest; the work view says how many it hid', () => {
+  const root = sandbox();
+  writeWork(root, 'smm', {
+    title: 'SMM',
+    stage: 'build',
+    brief: { decided: ['wrap it'] },
+    decisions: [
+      { id: 'd1', at: '2026-12-01', text: 'use a converter' },
+      { id: 'd2', at: '2026-12-02', text: 'replace post_save', replaces: 'b1' },
+      { id: 'd3', at: '2026-12-03', text: 'no converter', replaces: 'd1' },
+    ],
+  });
+  const cfg = config(root);
+  const text = digestText(digestData(cfg));
+  assert.doesNotMatch(text, /wrap it|use a converter/);
+  assert.match(text, /replace post_save/);
+  const { out } = call(cfg, ['smm']);
+  assert.match(out.join('\n'), /\(2 replaced, hidden: crew work smm has the history\)/);
 });
 
 test('fit keeps whole sections while they fit, and names each one it cut', () => {

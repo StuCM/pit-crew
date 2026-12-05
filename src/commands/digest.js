@@ -11,12 +11,17 @@ import { readWorks } from '../lib/wall.js';
 import { readLiveTasks } from '../lib/worktrees.js';
 import { waitReason } from './board.js';
 import { readParked } from './park.js';
-import { mainRoot, openRaised } from './work.js';
+import { currentDecisions, lastActive, mainRoot, openRaised } from './work.js';
 
 /** The text digest is never longer than this, so it costs the same however much is going on. */
 export const MAX_LINES = 60;
-const RECENT_DECISIONS = 8;
-const RECENT_PARKED = 3;
+
+// Each section has its own ceiling, so on a project years old no one section
+// (a backlog of drafts, a long brief) can push the others out of the 60 lines.
+export const SHOWN = { waiting: 15, works: 10, ungrouped: 5, brief: 3, decisions: 5, parked: 3 };
+
+const daysAgo = (days, now = new Date()) =>
+  new Date(now.getTime() - days * 86400000).toISOString().slice(0, 10);
 
 const list = (value) => (Array.isArray(value) ? value : value ? [value] : []);
 
@@ -39,10 +44,9 @@ const openPoints = (work) =>
     .filter((p) => !p.answer);
 
 /** Everything the digest says, as data; the pit wall reads this through --json. */
-export const digestData = (cfg) => {
+export const digestData = (cfg, now = new Date()) => {
   const known = statuses(cfg);
   const tasks = readLiveTasks(cfg);
-  const works = readWorks(cfg.root);
   const parked = readParked(mainRoot(cfg));
   const ofWork = (slug) => tasks.filter((t) => t.meta.work === slug);
   const isOpen = (work) => {
@@ -52,10 +56,20 @@ export const digestData = (cfg) => {
     );
   };
 
+  // Newest first by the dates the work files record, not by file times.
+  const open = readWorks(cfg.root)
+    .filter(isOpen)
+    .map((work) => ({ work, active: lastActive(work) ?? '' }))
+    .sort((a, b) => b.active.localeCompare(a.active));
+  const cutoff = daysAgo(cfg.digest?.recentDays ?? 30, now);
+  const recent = open.filter((o) => o.active >= cutoff);
+  const quiet = open.filter((o) => o.active < cutoff);
+
+  // Anything that needs the person is shown however old its work is;
+  // drafts only for recent work, since an old pile of drafts is not a decision waiting.
   const waiting = [];
   for (const t of tasks) {
-    const meta = known[t.meta.status];
-    if (meta?.waitsOnUser && t.meta.status !== 'draft')
+    if (known[t.meta.status]?.waitsOnUser && t.meta.status !== 'draft')
       waiting.push({
         kind: 'task',
         id: t.id,
@@ -64,45 +78,51 @@ export const digestData = (cfg) => {
         why: waitReason(t, known),
       });
   }
-  const open = works.filter(isOpen);
-  for (const work of open) {
+  for (const { work } of open) {
     for (const p of openPoints(work))
       waiting.push({ kind: 'challenge', work: work.slug, ref: p.ref, text: p.text });
-    openRaised(work).forEach((r) =>
+    for (const r of openRaised(work))
       waiting.push({
         kind: 'question',
         work: work.slug,
         ref: `r${list(work.raised).indexOf(r) + 1}`,
         text: r.q,
-      }),
-    );
+      });
   }
-  const drafts = (slug) => ofWork(slug).filter((t) => t.meta.status === 'draft').length;
-  for (const work of open) {
-    if (drafts(work.slug))
-      waiting.push({ kind: 'drafts', work: work.slug, count: drafts(work.slug) });
+  for (const { work } of recent) {
+    const drafts = ofWork(work.slug).filter((t) => t.meta.status === 'draft').length;
+    if (drafts) waiting.push({ kind: 'drafts', work: work.slug, count: drafts });
   }
 
   const ungrouped = tasks.filter((t) => !t.meta.work && !known[t.meta.status]?.terminal);
-  const active = open[0] ?? null;
+  const active = recent[0]?.work ?? null;
+  const current = active && currentDecisions(active);
 
   return {
     project: cfg.project,
+    recentDays: cfg.digest?.recentDays ?? 30,
     waiting,
-    works: open.map((work) => ({
+    works: recent.map(({ work, active: at }) => ({
       slug: work.slug,
       title: work.title ?? work.slug,
       stage: work.stage ?? null,
+      lastActive: at || null,
       counts: counts(ofWork(work.slug), known),
     })),
+    quiet: {
+      count: quiet.length,
+      oldest: quiet.at(-1)?.active || null,
+      titles: Object.fromEntries(quiet.map(({ work }) => [work.slug, work.title ?? work.slug])),
+    },
     ungrouped: ungrouped.map((t) => ({ id: t.id, title: t.title, status: t.meta.status })),
     active: active && {
       slug: active.slug,
       title: active.title ?? active.slug,
-      decided: list(active.brief?.decided),
-      decisions: list(active.decisions).slice(-RECENT_DECISIONS),
+      decided: current.brief.map((d) => d.text),
+      decisions: current.decisions,
+      replaced: current.replaced,
     },
-    parked: { count: parked.length, newest: parked.slice(-RECENT_PARKED).toReversed() },
+    parked: { count: parked.length, newest: parked.slice(-SHOWN.parked).toReversed() },
   };
 };
 
@@ -135,25 +155,62 @@ export const fit = (sections, max = MAX_LINES, more = 'crew digest <slug>') => {
   return out;
 };
 
+/** The first `n` lines, and a line saying how many more there are and where to see them. */
+export const capped = (lines, n, where) =>
+  lines.length > n ? [...lines.slice(0, n), `  … ${lines.length - n} more: ${where}`] : lines;
+
 /** The whole repository's digest, as text. */
 export const digestText = (data) => {
-  const titles = Object.fromEntries(data.works.map((w) => [w.slug, w.title]));
+  const titles = {
+    ...data.quiet.titles,
+    ...Object.fromEntries(data.works.map((w) => [w.slug, w.title])),
+  };
   const head = [`Where things stand — ${data.project}`];
   const waiting = data.waiting.length
-    ? ['', 'Waiting on you', ...data.waiting.map((w) => waitLine(w, titles))]
+    ? [
+        '',
+        'Waiting on you',
+        ...capped(
+          data.waiting.map((w) => waitLine(w, titles)),
+          SHOWN.waiting,
+          'crew board, or crew digest <slug>',
+        ),
+      ]
     : ['', 'Waiting on you: nothing'];
   const flight = [
-    ...data.works.map((w) => {
-      const c = w.counts;
-      const mark = data.active?.slug === w.slug ? '   ← most recent' : '';
-      return `  ${w.title} [${w.slug}] — ${w.stage ?? 'no stage'}: ${c.running} running, ${c.waiting} waiting, ${c.draft} draft, ${c.done} done${mark}`;
-    }),
-    ...data.ungrouped.map((t) => `  ${t.id} ${t.title} — ${t.status} (no work)`),
+    ...capped(
+      data.works.map((w) => {
+        const c = w.counts;
+        const mark = data.active?.slug === w.slug ? '   ← most recent' : '';
+        return `  ${w.title} [${w.slug}] — ${w.stage ?? 'no stage'}: ${c.running} running, ${c.waiting} waiting, ${c.draft} draft, ${c.done} done${mark}`;
+      }),
+      SHOWN.works,
+      'crew work',
+    ),
+    ...(data.quiet.count
+      ? [
+          `  ${data.quiet.count} quieter piece(s) of work, untouched for over ${data.recentDays} days` +
+            `${data.quiet.oldest ? ` (the oldest since ${data.quiet.oldest})` : ''}: crew work`,
+        ]
+      : []),
+    ...capped(
+      data.ungrouped.map((t) => `  ${t.id} ${t.title} — ${t.status} (no work)`),
+      SHOWN.ungrouped,
+      'crew board',
+    ),
   ];
-  const decided = data.active
+  const a = data.active;
+  const decided = a
     ? [
-        ...data.active.decided.map((d) => `  ${d}   (from the brief)`),
-        ...data.active.decisions.map(decisionLine),
+        ...capped(
+          a.decided.map((d) => `  ${d}   (from the brief)`),
+          SHOWN.brief,
+          `crew digest ${a.slug}`,
+        ),
+        ...(a.decisions.length > SHOWN.decisions
+          ? [`  … ${a.decisions.length - SHOWN.decisions} earlier: crew digest ${a.slug}`]
+          : []),
+        ...a.decisions.slice(-SHOWN.decisions).map(decisionLine),
       ]
     : [];
   const parked = data.parked.newest.map(
@@ -164,7 +221,7 @@ export const digestText = (data) => {
     ['the header', head],
     ['waiting', waiting],
     ['in flight', flight.length ? ['', 'In flight', ...flight] : []],
-    ['decisions', decided.length ? ['', `Decided in ${data.active.title}`, ...decided] : []],
+    ['decisions', decided.length ? ['', `Decided in ${a.title}`, ...decided] : []],
     [
       'parked',
       parked.length ? ['', `Parked (${data.parked.count}; crew park list)`, ...parked] : [],
@@ -178,6 +235,7 @@ export const workText = (cfg, work) => {
   const tasks = readLiveTasks(cfg).filter((t) => t.meta.work === work.slug);
   const parked = readParked(mainRoot(cfg)).filter((p) => p.from === work.slug);
   const brief = work.brief ?? {};
+  const current = currentDecisions(work);
   const open = [
     ...openPoints(work).map((p) => `  ${p.ref}: ${p.text}`),
     ...openRaised(work).map((r) => `  r${list(work.raised).indexOf(r) + 1}: ${r.q}`),
@@ -189,12 +247,17 @@ export const workText = (cfg, work) => {
       ['the direction', brief.direction ? ['', `  Direction: ${brief.direction}`] : []],
       [
         'decisions',
-        list(brief.decided).length || list(work.decisions).length
+        current.brief.length || current.decisions.length
           ? [
               '',
               'Decided',
-              ...list(brief.decided).map((d) => `  ${d}   (from the brief)`),
-              ...list(work.decisions).map(decisionLine),
+              ...current.brief.map((d) => `  ${d.text}   (from the brief)`),
+              ...current.decisions.map(decisionLine),
+              ...(current.replaced
+                ? [
+                    `  (${current.replaced} replaced, hidden: crew work ${work.slug} has the history)`,
+                  ]
+                : []),
             ]
           : [],
       ],

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { groupView, problems, run } from '../src/commands/work.js';
+import { currentDecisions, groupView, lastActive, problems, run } from '../src/commands/work.js';
 import { frontmatter } from '../src/lib/task.js';
 import { WORK_DIR } from '../src/lib/wall.js';
 import { config, sandbox, writeTask } from './helpers.js';
@@ -182,12 +182,13 @@ test('decide appends a dated decision with its reason, and the card shows it', (
   const stored = JSON.parse(readFileSync(join(root, WORK_DIR, 'smm.json'), 'utf8'));
   const today = new Date().toISOString().slice(0, 10);
   assert.deepEqual(stored.decisions, [
-    { at: today, text: 'drop the converter', why: 'one caller' },
-    { at: today, text: 'keep the old ids' },
+    { id: 'd1', at: today, text: 'drop the converter', why: 'one caller' },
+    { id: 'd2', at: today, text: 'keep the old ids' },
   ]);
+  assert.equal(stored.touched, today, 'every save records the date in the file');
   assert.match(
     call(cfg, ['smm']).out.join('\n'),
-    /decided {4}\S+ {2}drop the converter — one caller/,
+    /decided {4}d1\. \S+ {2}drop the converter — one caller/,
   );
 });
 
@@ -196,4 +197,39 @@ test('decide with no text is a usage error and writes nothing', () => {
   assert.equal(call(cfg, ['smm', 'decide', '--why', 'x']).code, 2);
   const stored = JSON.parse(readFileSync(join(root, WORK_DIR, 'smm.json'), 'utf8'));
   assert.equal(stored.decisions, undefined);
+});
+
+test('a decision can replace an earlier one, or a line of the brief, and the card keeps both', () => {
+  const { root, cfg } = setup({ brief: BRIEF });
+  call(cfg, ['smm', 'decide', 'use', 'a', 'converter']);
+  assert.equal(call(cfg, ['smm', 'decide', 'no', 'converter', '--replaces', 'd1']).code, 0);
+  assert.equal(call(cfg, ['smm', 'decide', 'concepts', 'stay', '--replaces', 'b1']).code, 0);
+  const work = JSON.parse(readFileSync(join(root, WORK_DIR, 'smm.json'), 'utf8'));
+  const current = currentDecisions(work);
+  assert.deepEqual(current.brief, []);
+  assert.deepEqual(
+    current.decisions.map((d) => d.text),
+    ['no converter', 'concepts stay'],
+  );
+  assert.equal(current.replaced, 2);
+  const text = call(cfg, ['smm']).out.join('\n');
+  assert.match(text, /b1\. concepts became references in the upgrade {3}\(replaced by d3\)/);
+  assert.match(text, /d1\. \S+ {2}use a converter {3}\(replaced by d2\)/);
+  assert.match(text, /d2\. \S+ {2}no converter {3}\(replaces d1\)/);
+});
+
+test('replacing a decision that does not exist is refused, and nothing is written', () => {
+  const { root, cfg } = setup({ brief: BRIEF });
+  assert.equal(call(cfg, ['smm', 'decide', 'x', '--replaces', 'd9']).code, 1);
+  assert.equal(call(cfg, ['smm', 'decide', 'x', '--replaces']).code, 2);
+  const work = JSON.parse(readFileSync(join(root, WORK_DIR, 'smm.json'), 'utf8'));
+  assert.equal(work.decisions, undefined);
+});
+
+test('a work is as recent as the latest date it records, not its file time', () => {
+  assert.equal(
+    lastActive({ touched: '2025-01-02', decisions: [{ at: '2025-03-04' }], updated: Date.now() }),
+    '2025-03-04',
+  );
+  assert.equal(lastActive({ updated: Date.parse('2024-05-06T10:00:00Z') }), '2024-05-06');
 });

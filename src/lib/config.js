@@ -43,6 +43,8 @@ export const DEFAULTS = {
   environments: {},
   deploy: null,
   preview: null,
+  // A piece of work untouched for longer than this is folded into one line of the digest.
+  digest: { recentDays: 30 },
   log: '.claude/crew/log.jsonl',
 };
 
@@ -139,6 +141,7 @@ export const problems = (cfg) => {
     out.push('`comments.warnAddedRatio` is a fraction between 0 and 1');
   }
   if (!(cfg.reviewRounds >= 1)) out.push('`reviewRounds` must be at least 1');
+  if (!(cfg.digest.recentDays >= 1)) out.push('`digest.recentDays` must be at least 1');
 
   for (const [name, env] of Object.entries(cfg.environments)) {
     if (!Array.isArray(env.proves) || !env.proves.length) {
