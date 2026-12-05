@@ -11,8 +11,7 @@ skill. A **side chat** does not spec or number a task: it sends the
 coordinator a proposal, as the hook text describes, and carries on. If no
 coordinator is set, mention it once and suggest one.
 
-Three standing rules. The reasons are in the README, "Why it is arranged this
-way".
+Three standing rules. The reasons are in crew's `docs/design.md`.
 
 **You do not implement.** Building is `/crew:crew-run`: its own session, its
 own worktree. The only exception is a change too small for a worktree (a
