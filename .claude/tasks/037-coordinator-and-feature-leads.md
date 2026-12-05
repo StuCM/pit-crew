@@ -53,3 +53,15 @@ Not done:
 - crew-close (1459 words) and crew-worker (1867) were not cut.
 - The coordinator cannot open a lead chat itself; it tells the person to open
   one and say "lead <slug>".
+
+Eval results (single arm, 3 runs each):
+- `challenger-checks-other-work` 1.00, `challenger-questions-a-wrapper` 1.00.
+- `close-refuses-a-stale-gate` 0.87: 2 of 3 runs name the stale stamp and
+  refuse; the third had its shell line refused by the eval's permissions.
+  The first run exposed a real gap, fixed: crew-close read the status from
+  the main checkout's copy.
+- `worker-blocks-on-a-missing-file` 0.43: the worker explains the missing
+  file every run, but `claude plugin eval` refuses its compound shell lines
+  (`cd .wt/031 && cat … | head`) even with each part granted, so it never
+  runs `crew task 031 block`. Not a skill result until the harness allows
+  compound commands, or the case is rewritten around that.
