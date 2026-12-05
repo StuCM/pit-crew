@@ -11,6 +11,7 @@
 
 import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { isMainCheckout } from '../lib/changes.js';
 import { currentBranch } from '../lib/git.js';
 import {
   checkOrchestratorCommand,
@@ -80,7 +81,7 @@ const refusal = (cfg, role, payload, branch) => {
 export const run = (cfg, _args, payload = readStdin()) => {
   if (!payload) return 0;
   const branch = currentBranch(cfg.root);
-  const role = roleFor(cfg, branch, payload.session_id, readClaim(cfg));
+  const role = roleFor(cfg, branch, payload.session_id, readClaim(cfg), !isMainCheckout(cfg.root));
   const mode = role && (cfg.roles?.[role] ?? 'off');
   if (!role || mode === 'off') return 0;
 

@@ -43,3 +43,21 @@ summary of the conversation may have dropped a decision the digest still has.
   `crew park`. Both are in `crew-spec`, "When the conversation moves".
 - **When they ask where things stand**, `crew digest` is the answer; see
   `crew-status`.
+
+## Trying a task, and reading its code
+
+The person's own checkout stays where it is. Never switch it to a task's
+branch to try or read that task: that is how they end up working on the wrong
+branch.
+
+- **"Let me test 034"**: `crew preview 034` points the one preview worktree at
+  that task and prints how to start or refresh the app there. A group: `crew
+  preview group <slug>`. Back to the base: `crew preview main`. If the
+  project has no `preview` set up in `.claude/crew.local.json`, say so and
+  offer to set it up rather than switching their checkout.
+- **"Show me the code for 034"**: `crew open 034` opens the task's worktree,
+  on its branch, in their editor (`ide` in crew.local.json), where they can
+  step through its commits.
+
+If the session starts with a note that the main checkout is on a task branch,
+tell the person before anything else.

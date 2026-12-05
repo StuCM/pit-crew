@@ -175,11 +175,13 @@ export const taskForBranch = (cfg, branch) => {
 };
 
 /**
- * Which role this session plays: a worker on a task branch, the orchestrator
- * when it holds the claim, otherwise none, and a session with no role is left alone.
+ * Which role this session plays: a worker on a task branch in a worktree, the
+ * orchestrator when it holds the claim, otherwise none, and a session with no
+ * role is left alone. A worker always runs in a worktree: the main checkout on
+ * a task branch is the person trying the work, not a worker.
  */
-export const roleFor = (cfg, branch, sessionId, claim) => {
-  if (taskForBranch(cfg, branch)) return 'worker';
+export const roleFor = (cfg, branch, sessionId, claim, inWorktree = true) => {
+  if (inWorktree && taskForBranch(cfg, branch)) return 'worker';
   if (sessionId && claim?.session === sessionId) return 'orchestrator';
   return null;
 };

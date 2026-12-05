@@ -23,6 +23,20 @@ const repo = (crew) => {
   return root;
 };
 
+/** A worker's place: a worktree of `root` on a task branch, with crew's config copied in as dispatch leaves it. */
+const worktree = (root) => {
+  execFileSync(
+    'git',
+    ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'x'],
+    { cwd: root },
+  );
+  const path = `${root}-007`;
+  sh(root, 'worktree', 'add', '-q', '-b', 'crew/007-thing', path);
+  mkdirSync(join(path, '.claude'), { recursive: true });
+  writeFileSync(join(path, '.claude', 'crew.config.json'), '{"project":"t","verify":"true"}');
+  return path;
+};
+
 test('a crew repository starts its session told to route work through crew-spec', () => {
   const out = JSON.parse(hook(repo(true)));
   assert.equal(out.hookSpecificOutput.hookEventName, 'SessionStart');
@@ -30,10 +44,20 @@ test('a crew repository starts its session told to route work through crew-spec'
 });
 
 test('a worker on its task branch, and a repository without crew, hear nothing', () => {
+  assert.equal(hook(worktree(repo(true))), '');
+  assert.equal(hook(repo(false)), '');
+});
+
+test('the main checkout left on a task branch is warned about, first', () => {
   const root = repo(true);
   sh(root, 'checkout', '-q', '-b', 'crew/007-thing');
-  assert.equal(hook(root), '');
-  assert.equal(hook(repo(false)), '');
+  const said = say(root, 'a');
+  assert.match(
+    said,
+    /^Note first: the main checkout is on crew\/007-thing, a crew task branch, not main\./,
+  );
+  assert.match(said, /git switch main/);
+  assert.match(said, /crew:crew-spec/, 'and it is still told how the repository works');
 });
 
 test('the orchestrator, a side chat and an unclaimed repo each hear their own role', () => {
@@ -125,7 +149,6 @@ test('a fresh start gets the digest too; a side chat and an empty repo do not', 
 });
 
 test('a worker on its task branch hears nothing, digest or not', () => {
-  const root = withWork();
-  sh(root, 'checkout', '-q', '-b', 'crew/007-thing');
-  assert.equal(hook(root, JSON.stringify({ session_id: 'a', source: 'compact' })), '');
+  const path = worktree(withWork());
+  assert.equal(hook(path, JSON.stringify({ session_id: 'a', source: 'compact' })), '');
 });

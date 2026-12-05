@@ -3,7 +3,7 @@
 // of itself: the point is to check that nothing unnecessary was done.
 
 import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { git, gitLines } from './git.js';
 import { bookkeeping, declaredFiles, inScope } from './task.js';
@@ -25,6 +25,17 @@ export const worktrees = (root) => {
       current.branch = line.slice(7).replace(/^refs\/heads\//, '');
   }
   return out;
+};
+
+/** Is this path the repository's main checkout, rather than one of its worktrees? */
+export const isMainCheckout = (root) => {
+  const main = worktrees(root)[0]?.path;
+  if (!main) return true;
+  try {
+    return realpathSync(main) === realpathSync(root);
+  } catch {
+    return main === root;
+  }
 };
 
 /** A unified diff, split into files and hunks the page can draw. */

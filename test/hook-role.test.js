@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { SHADOW_LOG, run } from '../src/commands/hook-role.js';
 import { run as orchestrator } from '../src/commands/orchestrator.js';
@@ -22,14 +22,19 @@ const decide = (cfg, payload) => {
   return written.length ? JSON.parse(written.join('')).hookSpecificOutput : null;
 };
 
+/** A repository; with a branch, the worktree a worker on that branch runs in. */
 const repo = (branch) => {
   const root = sandbox();
   const git = (...args) => execFileSync('git', args, { cwd: root, stdio: 'ignore' });
   git('init', '-q', '-b', 'main');
   git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'x');
-  writeTask(root, 'crew/007-thing.md'.replace('crew/', ''), task());
-  if (branch) git('switch', '-q', '-c', branch);
-  return root;
+  writeTask(root, '007-thing.md', task());
+  if (!branch) return root;
+  const path = `${root}-wt`;
+  git('worktree', 'add', '-q', '-b', branch, path);
+  mkdirSync(join(path, '.claude', 'tasks'), { recursive: true });
+  writeFileSync(join(path, '.claude', 'tasks', '007-thing.md'), task());
+  return path;
 };
 
 const bash = (command, session = 'w1') => ({
@@ -37,6 +42,8 @@ const bash = (command, session = 'w1') => ({
   tool_name: 'Bash',
   tool_input: { command },
 });
+
+const main = (path) => path.replace(/-wt$/, '');
 
 const log = (root) =>
   existsSync(join(root, SHADOW_LOG))
@@ -56,8 +63,8 @@ test('a worker is refused a push, a merge, another branch and approval', () => {
     const decision = decide(cfg, bash(command));
     assert.equal(decision?.permissionDecision, 'deny', command);
   }
-  assert.equal(log(root).length, 5, 'each refusal is recorded too');
-  assert.equal(log(root)[0].action, 'denied');
+  assert.equal(log(main(root)).length, 5, 'each refusal is recorded too, in the main checkout');
+  assert.equal(log(main(root))[0].action, 'denied');
 });
 
 test('a worker may detach, stay on its branch, commit and test', () => {
@@ -99,6 +106,16 @@ test('the orchestrator is logged, not refused, by default; enforce refuses', () 
   assert.equal(decide(strict, edit).permissionDecision, 'deny');
 });
 
+test('the main checkout on a task branch is the person trying it, not a worker', () => {
+  const root = sandbox();
+  const git = (...args) => execFileSync('git', args, { cwd: root, stdio: 'ignore' });
+  git('init', '-q', '-b', 'main');
+  git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'x');
+  writeTask(root, '007-thing.md', task());
+  git('switch', '-q', '-c', 'crew/007-thing');
+  assert.equal(decide(config(root), bash('git push')), null);
+});
+
 test('no payload, no role, or a role switched off: allowed, nothing logged', () => {
   const root = repo();
   const cfg = config(root);
@@ -108,5 +125,5 @@ test('no payload, no role, or a role switched off: allowed, nothing logged', () 
   const off = config(worker, { roles: { worker: 'off', orchestrator: 'log' } });
   assert.equal(decide(off, bash('git push')), null);
   assert.deepEqual(log(root), []);
-  assert.deepEqual(log(worker), []);
+  assert.deepEqual(log(main(worker)), []);
 });

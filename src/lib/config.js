@@ -45,6 +45,8 @@ export const DEFAULTS = {
   environments: {},
   deploy: null,
   preview: null,
+  // The editor `crew open` starts on a task's worktree, e.g. "zed". Set it in crew.local.json.
+  ide: null,
   // A piece of work untouched for longer than this is folded into one line of the digest.
   digest: { recentDays: 30 },
   // enforce refuses, log only records what would have been refused (would-deny.jsonl), off ignores.

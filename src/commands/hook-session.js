@@ -12,6 +12,7 @@
 
 import { appendFileSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { isMainCheckout } from '../lib/changes.js';
 import { git } from '../lib/git.js';
 import { digestData, digestText } from './digest.js';
 import { readClaim } from './orchestrator.js';
@@ -30,6 +31,13 @@ const NONE =
 // into the task's worktree, so it hears a role text it must not follow.
 const WORKER =
   'If your prompt hands you a crew task for the crew-worker skill, you are its worker, not the orchestrator: enter its worktree as the prompt says and follow crew-worker instead.';
+
+/**
+ * The person's own checkout left on a task branch: the trap of testing one
+ * feature and coming back to another. Said first, so it is not missed.
+ */
+export const wrongBranch = (cfg, branch) =>
+  `Note first: the main checkout is on ${branch}, a crew task branch, not ${cfg.baseBranch}. Tell the person before changing anything: it is usually left over from trying that task. \`git switch ${cfg.baseBranch}\` puts it back; \`crew preview\` tries a task without moving this checkout at all.`;
 
 const roleText = (cfg, id) => {
   const claim = readClaim(cfg);
@@ -79,9 +87,11 @@ export const run = (cfg, _args, id = null, source = null) => {
   exportPath();
   // symbolic-ref, not rev-parse: it names the branch even before its first commit.
   const branch = git(['symbolic-ref', '--short', 'HEAD'], cfg.root)?.trim() ?? '';
-  if (branch.startsWith(cfg.branchPrefix)) return 0;
+  const onTask = branch.startsWith(cfg.branchPrefix);
+  // A worker, in its worktree: it implements, and hears nothing from this.
+  if (onTask && !isMainCheckout(cfg.root)) return 0;
   const idText = id ? ` Your session id is ${id}.` : '';
-  const additionalContext = `${CONTEXT} ${roleText(cfg, id)} ${WORKER}${idText}${standing(cfg, id, source)}`;
+  const additionalContext = `${onTask ? `${wrongBranch(cfg, branch)} ` : ''}${CONTEXT} ${roleText(cfg, id)} ${WORKER}${idText}${standing(cfg, id, source)}`;
   process.stdout.write(
     `${JSON.stringify({
       hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext },

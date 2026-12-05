@@ -32,6 +32,7 @@
         "recentDays": { "type": "integer", "minimum": 1, "default": 30, "description": "A piece of work untouched for longer than this is folded into one line of the digest." }
       }
     },
+    "ide": { "type": ["string", "null"], "description": "The editor `crew open <id>` starts on a task's worktree, e.g. \"zed\". One person's choice: set it in .claude/crew.local.json." },
     "roles": {
       "type": "object",
       "additionalProperties": false,
