@@ -1,7 +1,7 @@
 ---
 id: 036
 slug: graph-write-queue
-status: draft
+status: done
 branch: crew/036-graph-write-queue
 model: sonnet
 env: laptop
@@ -18,8 +18,33 @@ files:
 ## Background
 Reads are fine; writes depend on the orchestrator remembering a long prose step. The one-writer rule moves from 'one chat' to 'one lock', so feature leads can close their own work.
 
-Stub: to be specified through /crew:crew-spec once the tasks before it in the
-work's order have landed.
+## Built
+
+Under the person's pre-approval, in the orchestrator session (no worker or
+reviewer).
+
+- The queue is a context file in the memory graph's own format
+  (hooks/context-protocol.md), written to its context directory
+  (`CLAUDE_CONTEXT_DIR`, else ~/.claude/context). The graph's `distill` applies
+  it mechanically as the store's one writer, and its upserts make a repeat
+  harmless, so the "one locked step" is distill rather than a lock of crew's.
+- `crew graph propose <work> [--write]` (src/lib/graph-queue.js): the mapping
+  below. `--write` marks each queued item's `graph` field with the file name,
+  so nothing is queued twice; a second file in the same minute gets `-2`.
+- Checked against the real thing: claude-memory-graph a0f1205 installed in a
+  scratch venv, the queued file distilled into a scratch store. All landed,
+  with the `supersedes` and `affects` links; a second distill updated rather
+  than duplicated. That run found two things, both now handled:
+  - distill refuses a Decision with no rationale. Such a line is held back,
+    with the `decide --why --replaces` command to give it one; once replaced it
+    is dropped from the queue.
+  - names over seven words draw a warning; names are capped at seven, with
+    the full text in the description.
+- Workers' **Graph writes proposed** sections are printed, never queued.
+- crew-close step 4 starts from it, and says when a work closed with no writes.
+- Not done: graph context lines carrying node ids so close can mark each used
+  or stale. It needs ids from the graph's query output that crew does not
+  read today; left for when it is wanted.
 
 ## What goes to the graph (settled with the schemas, schema/work.schema.json)
 

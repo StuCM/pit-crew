@@ -184,7 +184,7 @@
     "graphId": {
       "type": "string",
       "minLength": 1,
-      "description": "The node this was written to in the memory graph, once it has been, so it is written once and later changes link to it."
+      "description": "The context file `crew graph propose --write` queued it in for the memory graph, so it is queued once."
     },
     "ref": {
       "type": "object",

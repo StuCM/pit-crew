@@ -80,10 +80,29 @@ base scored before the merge, so a drop means the merge broke something.
 
 ## 4. Record what was learnt — the step that pays for itself
 
-You are the **only** writer to the graph. Workers and reviewers proposed
-triples in the spec's **Graph writes proposed** section; you decide what is
-durable and commit it. Single-writer keeps parallel worktrees from racing, and
-keeps the graph clean enough that recall is worth reading.
+Start with what the work already recorded:
+
+```sh
+crew graph propose <work slug>            # see it
+crew graph propose <work slug> --write    # queue it
+```
+
+It turns the work's decisions (the brief's and every `decide` since, with
+`supersedes` for a replacement) and its rejected roads into entries in the
+memory graph's own context format. `--write` puts them in the graph's context
+directory, where its `distill` applies them as the store's one writer, and
+marks each item so it is never queued twice. A decision with no reason is held
+back, because the graph refuses one: get the reason from the person, record it
+with `crew work <slug> decide … --why … --replaces <ref>`, and propose again.
+
+It also prints each task's **Graph writes proposed**, unqueued. Those are the
+workers' suggestions, and the rest of this step is you deciding which are
+durable and committing them. If it says `closed with no graph writes`, tell
+the person: a piece of work that taught nothing durable is worth noticing.
+
+Workers and reviewers only propose; you decide what is durable and commit it.
+One writer keeps parallel worktrees from racing, and keeps the graph clean
+enough that recall is worth reading.
 
 Use the existing ontology. Do not invent relations — the link tool will list
 the valid ones if you get it wrong, and extending is for when nothing fits.
