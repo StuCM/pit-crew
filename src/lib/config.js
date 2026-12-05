@@ -11,6 +11,8 @@ export const CONFIG_PATH = join('.claude', 'crew.config.json');
 // One person's machine: where their preview lives and how it starts. Never committed.
 export const LOCAL_PATH = join('.claude', 'crew.local.json');
 
+const ROLE_MODES = ['enforce', 'log', 'off'];
+
 export const DEFAULTS = {
   project: null,
   graphProject: null,
@@ -45,6 +47,8 @@ export const DEFAULTS = {
   preview: null,
   // A piece of work untouched for longer than this is folded into one line of the digest.
   digest: { recentDays: 30 },
+  // enforce refuses, log only records what would have been refused (would-deny.jsonl), off ignores.
+  roles: { worker: 'enforce', orchestrator: 'log' },
   log: '.claude/crew/log.jsonl',
 };
 
@@ -142,6 +146,9 @@ export const problems = (cfg) => {
   }
   if (!(cfg.reviewRounds >= 1)) out.push('`reviewRounds` must be at least 1');
   if (!(cfg.digest.recentDays >= 1)) out.push('`digest.recentDays` must be at least 1');
+  for (const [role, mode] of Object.entries(cfg.roles ?? {}))
+    if (!ROLE_MODES.includes(mode))
+      out.push(`\`roles.${role}\` is "${mode}", not one of ${ROLE_MODES.join(', ')}`);
 
   for (const [name, env] of Object.entries(cfg.environments)) {
     if (!Array.isArray(env.proves) || !env.proves.length) {

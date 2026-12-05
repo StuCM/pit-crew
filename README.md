@@ -124,7 +124,7 @@ With machine-wide hooks in place, that leaves behind:
 | `.claude/crew/project.md` | the rules a plausible diff can violate | **yes** |
 | `.claude/tasks/` | where specs and the board live | state |
 | `.claude/plans/` | the planning manifest and its maps | state |
-| `.claude/settings.json` | the `PreToolUse` scope hook | merged into |
+| `.claude/settings.json` | the `PreToolUse` scope and role hooks | merged into |
 
 **Two files are the whole per-project setup.** Everything else is state or a
 refreshed copy. `project.md` is where a project stops being generic: the
@@ -145,7 +145,7 @@ config     .claude/crew.config.json — what this project is, and how to prove i
 brief      .claude/crew/project.md — the rules a plausible diff can violate
 tasks      .claude/tasks/ — where specs and the board live
 hooks      the git hooks, and core.hooksPath
-scope      the PreToolUse scope hook in .claude/settings.json
+scope      the PreToolUse scope and role hooks in .claude/settings.json
 plans      the planning layer: .claude/plans/ and its manifest
 template   a local copy of the task template, to edit for this project   [off by default]
 ```
@@ -162,7 +162,29 @@ crew init --only config,brief
 the repository — `--only hooks` forces a local copy anyway. `plans` is skipped
 when the planning plugin is not installed alongside crew. Use
 `--without scope` if crew is installed as a plugin: the plugin ships its own
-copy of that hook, and two copies means it runs twice for the same verdict.
+copy of those hooks, and two copies means each runs twice for the same verdict.
+
+### What each role may do
+
+The scope hook holds a worker to its `files:`. The role hook holds each role
+to the rest of its job:
+
+- **A worker** may not push, merge or pull, move to another branch (it may
+  `git switch --detach` and return to its own), delete a branch, reset to
+  something outside its own history, or approve a task or a piece of work.
+  It is refused, and told what to do instead.
+- **The orchestrator** is never refused by default. Each edit to code (outside
+  `.claude/tasks/`, `.claude/crew/`, `.claude/plans/` and the root `*.md`
+  files) and each commit to the base branch outside a merge is recorded in
+  `.claude/crew/would-deny.jsonl` instead. Once that log shows the rules are
+  right, turn them on.
+
+```json
+"roles": { "worker": "enforce", "orchestrator": "log" }
+```
+
+Each is `enforce`, `log` or `off`. The rules read the shell line word by word,
+which catches mistakes; they are not a security boundary.
 
 > **Check `.gitignore` before you trust the scope hook.** A repo that ignores
 > `.claude/*` with an allowlist keeps `settings.json` local, so the hook never

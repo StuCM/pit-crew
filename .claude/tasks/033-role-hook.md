@@ -1,7 +1,7 @@
 ---
 id: 033
 slug: role-hook
-status: draft
+status: done
 branch: crew/033-role-hook
 model: sonnet
 env: laptop
@@ -105,5 +105,13 @@ None gathered.
 ## Scout requests
 
 ## Review rounds
+
+Built in the orchestrator session under the person's pre-approval ("continue on
+with each task I preapprove"); no worker or reviewer, since crew is not
+configured in its own repository. Every item in the Definition of done has a
+test (test/roles.test.js, test/hook-role.test.js, test/init.test.js), npm run
+verify passes, and the hook was run end to end through the CLI with a piped
+payload: a worker's `git push` denied, `npm test` allowed, silent without a
+config. Also touched outside files:, for the docs: README.md.
 
 ## Graph writes proposed

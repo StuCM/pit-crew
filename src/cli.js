@@ -47,6 +47,7 @@ const USAGE = `crew — a task loop for agents
   crew pre-commit           staged-file format and lint (git hook)
   crew orchestrator <cmd>   claim <session-id> [--force], show, release: this repo's orchestrator chat
   crew hook scope           PreToolUse: refuse a write outside files:
+  crew hook role            PreToolUse: hold each role to its rules (roles in config)
   crew hook session         SessionStart: route work through crew-spec
 `;
 
@@ -119,13 +120,15 @@ const main = async (argv) => {
     }
   }
 
-  if (name === 'hook-scope') {
+  if (name === 'hook-scope' || name === 'hook-role') {
     // A hook must never break the session it is advising. Anything unexpected
     // means no decision, which leaves the normal permission flow in charge.
     try {
       const root = repoRoot();
       if (!root) return 0;
-      const { run } = await import('./commands/hook-scope.js');
+      // Roles are a crew project's rules; a repository without crew has none.
+      if (name === 'hook-role' && !existsSync(join(root, CONFIG_PATH))) return 0;
+      const { run } = await import(`./commands/${name}.js`);
       return run(loadConfig(root), args);
     } catch {
       return 0;

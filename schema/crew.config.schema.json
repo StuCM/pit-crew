@@ -32,6 +32,15 @@
         "recentDays": { "type": "integer", "minimum": 1, "default": 30, "description": "A piece of work untouched for longer than this is folded into one line of the digest." }
       }
     },
+    "roles": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "What the role hook does when a role breaks its rules: enforce refuses, log records it in .claude/crew/would-deny.jsonl, off ignores it.",
+      "properties": {
+        "worker": { "enum": ["enforce", "log", "off"], "default": "enforce", "description": "Push, merge, another branch, approving work." },
+        "orchestrator": { "enum": ["enforce", "log", "off"], "default": "log", "description": "Editing code outside the planning files, committing to the base branch outside a merge." }
+      }
+    },
     "models": {
       "type": "object",
       "additionalProperties": { "type": "string" },
