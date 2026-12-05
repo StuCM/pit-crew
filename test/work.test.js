@@ -171,3 +171,29 @@ test('the group view carries what the pit wall needs, and why it cannot be appro
     'no challenge: run crew-challenger, or record {"skipped": "<why>"}',
   ]);
 });
+
+test('decide appends a dated decision with its reason, and the card shows it', () => {
+  const { root, cfg } = setup({ brief: BRIEF });
+  assert.equal(
+    call(cfg, ['smm', 'decide', 'drop', 'the', 'converter', '--why', 'one', 'caller']).code,
+    0,
+  );
+  assert.equal(call(cfg, ['smm', 'decide', 'keep', 'the', 'old', 'ids']).code, 0);
+  const stored = JSON.parse(readFileSync(join(root, WORK_DIR, 'smm.json'), 'utf8'));
+  const today = new Date().toISOString().slice(0, 10);
+  assert.deepEqual(stored.decisions, [
+    { at: today, text: 'drop the converter', why: 'one caller' },
+    { at: today, text: 'keep the old ids' },
+  ]);
+  assert.match(
+    call(cfg, ['smm']).out.join('\n'),
+    /decided {4}\S+ {2}drop the converter — one caller/,
+  );
+});
+
+test('decide with no text is a usage error and writes nothing', () => {
+  const { root, cfg } = setup({ brief: BRIEF });
+  assert.equal(call(cfg, ['smm', 'decide', '--why', 'x']).code, 2);
+  const stored = JSON.parse(readFileSync(join(root, WORK_DIR, 'smm.json'), 'utf8'));
+  assert.equal(stored.decisions, undefined);
+});

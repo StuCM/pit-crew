@@ -425,11 +425,28 @@ built inline.
 - **A question** — answer it briefly, through an Explore agent if it needs
   reading. Then say where you are: "back to task 004, still waiting on your
   answer to question 3."
-- **New work** — write it down as a one-line stub in `.claude/tasks/` with
-  `status: draft`, and carry on with the current spec. It gets its own trip
-  through this skill later.
+- **New work, or a tangent** — park it, and carry on with the current spec:
+
+  ```sh
+  crew park "<it, in the person's words>" --from <slug>
+  ```
+
+  Not a draft task: a tangent is not a task yet, and drafts crowd the board.
+  Say it is parked. It gets its own trip through this skill when the person
+  picks it up (`crew park promote <id>` prints it back).
+- **The person decides something** — record it straight away, in their words:
+
+  ```sh
+  crew work <slug> decide "<the decision>" --why "<their reason>"
+  ```
+
+  Before the brief is written, a decision goes in the playback and then
+  `brief.decided`. After that, everything goes through `decide`. A decision
+  that lives only in this conversation is gone at the next compaction, or
+  buried under the next tangent.
 - **The person changes their mind about this work** — that is not a detour.
-  Go back to step 1 with what changed.
+  Record the new decision with `decide`, then go back to step 1 with what
+  changed.
 
 Never pick up the new thing yourself because you happen to have the context.
 That is the drift the first rule exists to stop.

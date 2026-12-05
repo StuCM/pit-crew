@@ -13,6 +13,7 @@
 import { appendFileSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { git } from '../lib/git.js';
+import { digestData, digestText } from './digest.js';
 import { readClaim } from './orchestrator.js';
 
 export const CONTEXT = [
@@ -53,13 +54,34 @@ const exportPath = () => {
   } catch {}
 };
 
-export const run = (cfg, _args, id = null) => {
+// Where things stand, for the chat that coordinates: the orchestrator, or any
+// chat while nobody holds the claim. A side chat does not coordinate, so it is
+// spared the lines. After a compaction this is what the summary may have lost.
+const standing = (cfg, id, source) => {
+  const claim = readClaim(cfg);
+  if (claim && claim.session !== id) return '';
+  try {
+    const data = digestData(cfg);
+    const empty =
+      !data.waiting.length && !data.works.length && !data.ungrouped.length && !data.parked.count;
+    if (empty) return '';
+    const lead =
+      source === 'compact'
+        ? 'This conversation was just compacted, so decisions made earlier in it may be missing from the summary. Treat this digest as the record, and check it before answering or switching work:'
+        : 'Where things stand (crew digest; `crew digest <slug>` for one piece of work):';
+    return `\n\n${lead}\n${digestText(data)}`;
+  } catch {
+    return '';
+  }
+};
+
+export const run = (cfg, _args, id = null, source = null) => {
   exportPath();
   // symbolic-ref, not rev-parse: it names the branch even before its first commit.
   const branch = git(['symbolic-ref', '--short', 'HEAD'], cfg.root)?.trim() ?? '';
   if (branch.startsWith(cfg.branchPrefix)) return 0;
   const idText = id ? ` Your session id is ${id}.` : '';
-  const additionalContext = `${CONTEXT} ${roleText(cfg, id)} ${WORKER}${idText}`;
+  const additionalContext = `${CONTEXT} ${roleText(cfg, id)} ${WORKER}${idText}${standing(cfg, id, source)}`;
   process.stdout.write(
     `${JSON.stringify({
       hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext },

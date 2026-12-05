@@ -28,3 +28,18 @@ one of:
 
 Only you number tasks. The side chat has already carried on, so do not expect
 it to wait.
+
+## Keeping track
+
+The session hook gives you a digest at the start of a session and after a
+compaction: what is waiting on the person, what is in flight, what was
+decided, what is parked. After a compaction, treat it as the record: the
+summary of the conversation may have dropped a decision the digest still has.
+
+- **Before switching to another piece of work**, run `crew digest <slug>` for
+  the one you are switching to, and say in a line where it stands.
+- **When the person decides something**, run `crew work <slug> decide` there
+  and then. **When they raise something that is not this work**, run
+  `crew park`. Both are in `crew-spec`, "When the conversation moves".
+- **When they ask where things stand**, `crew digest` is the answer; see
+  `crew-status`.

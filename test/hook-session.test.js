@@ -87,3 +87,45 @@ test('the hook puts the plugin bin on PATH once, and only when CLAUDE_ENV_FILE i
   execFileSync('node', [CLI, 'hook', 'session'], { cwd: root, input: '', env });
   assert.deepEqual(readdirSync(root), before);
 });
+
+const sayWith = (cwd, payload) =>
+  JSON.parse(hook(cwd, JSON.stringify(payload))).hookSpecificOutput.additionalContext;
+
+const withWork = () => {
+  const root = repo(true);
+  mkdirSync(join(root, '.claude', 'crew', 'work'), { recursive: true });
+  writeFileSync(
+    join(root, '.claude', 'crew', 'work', 'smm.json'),
+    JSON.stringify({
+      title: 'SMM labels',
+      stage: 'build',
+      decisions: [{ at: '2026-12-01', text: 'no converter' }],
+    }),
+  );
+  return root;
+};
+
+test('after a compaction the coordinating chat is handed the digest as the record', () => {
+  const text = sayWith(withWork(), { session_id: 'a', source: 'compact' });
+  assert.match(text, /just compacted.*Treat this digest as the record/s);
+  assert.match(text, /Where things stand — t/);
+  assert.match(text, /2026-12-01 {2}no converter/);
+});
+
+test('a fresh start gets the digest too; a side chat and an empty repo do not', () => {
+  const root = withWork();
+  assert.match(sayWith(root, { session_id: 'a', source: 'startup' }), /Where things stand — t/);
+  claim(root, 'a');
+  assert.match(sayWith(root, { session_id: 'a', source: 'resume' }), /Where things stand — t/);
+  assert.doesNotMatch(sayWith(root, { session_id: 'b', source: 'compact' }), /Where things stand/);
+  assert.doesNotMatch(
+    sayWith(repo(true), { session_id: 'a', source: 'compact' }),
+    /Where things stand/,
+  );
+});
+
+test('a worker on its task branch hears nothing, digest or not', () => {
+  const root = withWork();
+  sh(root, 'checkout', '-q', '-b', 'crew/007-thing');
+  assert.equal(hook(root, JSON.stringify({ session_id: 'a', source: 'compact' })), '');
+});

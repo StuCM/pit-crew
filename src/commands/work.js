@@ -22,7 +22,8 @@ const USAGE = `usage: crew work                  every piece of work, with its t
        crew work <slug> approve   approve the card and every draft task in it
        crew work <slug> answer <c1|r1> <answer…>   the person's answer to a challenge point or a raised question
        crew work <slug> order <id,id,…>   the order to build in
-       crew work <slug> pilot <id|none>   build this one first; the rest wait until it is done`;
+       crew work <slug> pilot <id|none>   build this one first; the rest wait until it is done
+       crew work <slug> decide <text…> [--why <why…>]   record a decision the person made, as they made it`;
 
 /**
  * The checkout that holds the real work files. A worker runs in a worktree
@@ -66,6 +67,7 @@ export const groupView = (work) => ({
   target: list(work.brief?.target),
   rejected: list(work.brief?.rejected),
   decided: list(work.brief?.decided),
+  decisions: list(work.decisions),
   exploring: list(work.brief?.exploring),
   challenge: work.challenge ?? null,
   approved: work.brief?.approved ?? null,
@@ -130,6 +132,7 @@ export const card = (cfg, work, tasks) => {
   row('direction', brief.direction ?? '?');
   rows('not', brief.rejected, (r) => (typeof r === 'string' ? r : `${r.option} — ${r.why}`));
   rows('from you', brief.decided);
+  rows('decided', work.decisions, (d) => `${d.at}  ${d.text}${d.why ? ` — ${d.why}` : ''}`);
   rows('exploring', brief.exploring, (x) => `${x}   (said, not decided)`);
 
   const challenge = work.challenge;
@@ -192,6 +195,32 @@ const answer = (cfg, work, [ref, ...words]) => {
   return 0;
 };
 
+/**
+ * A decision the person made after the brief was written, kept the moment it
+ * is made: a decision that lives only in the chat is lost at the next
+ * compaction or the next tangent.
+ */
+const decide = (cfg, work, words) => {
+  const at = words.indexOf('--why');
+  const text = (at < 0 ? words : words.slice(0, at)).join(' ').trim();
+  const why =
+    at < 0
+      ? ''
+      : words
+          .slice(at + 1)
+          .join(' ')
+          .trim();
+  if (!text) {
+    console.error(USAGE);
+    return 2;
+  }
+  const entry = { at: new Date().toISOString().slice(0, 10), text, ...(why && { why }) };
+  work.decisions = [...list(work.decisions), entry];
+  saveWork(cfg.root, work);
+  console.log(`work: ${work.slug} decided: ${text}`);
+  return 0;
+};
+
 export const run = (cfg, [slug, verb, ...rest] = []) => {
   const works = readWorks(cfg.root);
   if (!slug) {
@@ -222,6 +251,7 @@ export const run = (cfg, [slug, verb, ...rest] = []) => {
   }
 
   if (verb === 'answer') return answer(cfg, work, rest);
+  if (verb === 'decide') return decide(cfg, work, rest);
   if (verb === 'order') {
     const ids = rest.join(',').split(',').filter(Boolean);
     const known = tasks.map((t) => t.id);
