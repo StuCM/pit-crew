@@ -1,7 +1,7 @@
 ---
 name: crew-scout
 description: Finds the context a spec needs in an existing codebase — prior fixes of the same kind, the helpers already built for it, the real files and call sites, and what the memory graph has chained to them. Read-only. Spawned by the orchestrator during /crew:crew-spec, and by a worker with one narrow question when its spec falls short.
-tools: Read, Glob, Grep, Bash
+tools: Read, Glob, Grep, Bash, mcp__plugin_crew_crew__git_log
 model: sonnet
 ---
 

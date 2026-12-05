@@ -1,7 +1,7 @@
 ---
 id: 031
 slug: mcp-spike
-status: draft
+status: done
 branch: crew/031-mcp-spike
 model: sonnet
 env: laptop
@@ -84,8 +84,30 @@ None gathered.
 
 ## Spike result
 
+- **Name:** `mcp__plugin_crew_crew__git_log`, which matches the documented form
+  `mcp__plugin_<plugin>_<server>__<tool>`.
+- **Claude Code 2.1.337.** Through `claude mcp list` the server connects. The
+  client first probes `server/discover` with the 2026-07-28 revision; on
+  method-not-found it falls back to `initialize` with `2025-11-25`, which the
+  server now names among its versions. Then `notifications/initialized` and
+  `tools/list`. Nothing else is required of a tools-only server.
+- **A plugin agent can list and call it.** `claude -p --plugin-dir <crew>`
+  spawned `crew:crew-scout` with the tool in its `tools:`. The scout's own
+  transcript (subagents/agent-….jsonl, isSidechain) holds the three
+  `mcp__plugin_crew_crew__git_log` entries, so it was the scout that called it,
+  not the main session. Its answer:
+  `TOOL-OK b7b644c 2026-12-05 t  fix: concepts became references in the v8 upgrade`.
+  Cost $0.02.
+- The server reads `CLAUDE_PROJECT_DIR` for the repository, because the docs do not
+  say what working directory a plugin's server starts in.
+
 ## Scout requests
 
 ## Review rounds
+
+Built in the orchestrator session under the person's pre-approval; no worker or
+reviewer (crew is not configured in its own repository). test/mcp.test.js
+covers the handshake over a real stdio process, tools/list, git_log filters,
+the limit cap and the injection attempts. npm run verify passes.
 
 ## Graph writes proposed

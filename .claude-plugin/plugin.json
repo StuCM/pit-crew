@@ -4,5 +4,18 @@
   "version": "0.2.6",
   "description": "A task loop for coding agents: an approved spec, a worker in its own worktree, a deterministic gate, and an independent review that cannot edit.",
   "license": "MIT",
-  "keywords": ["workflow", "code-review", "agents", "git"]
+  "keywords": [
+    "workflow",
+    "code-review",
+    "agents",
+    "git"
+  ],
+  "mcpServers": {
+    "crew": {
+      "command": "node",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/src/mcp/server.js"
+      ]
+    }
+  }
 }
