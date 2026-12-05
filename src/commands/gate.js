@@ -7,9 +7,12 @@
 
 import { execSync } from 'node:child_process';
 import { setPriority } from 'node:os';
-import { relative, resolve } from 'node:path';
+import { existsSync } from 'node:fs';
+import { join, relative, resolve } from 'node:path';
+import { worktrees } from '../lib/changes.js';
 import { branches, git, gitLines, headSha } from '../lib/git.js';
-import { readLiveTasks } from '../lib/worktrees.js';
+import { checkRed } from '../lib/red.js';
+import { baseRef, readLiveTasks } from '../lib/worktrees.js';
 import { bookkeeping, declaredFiles, readTask, setField } from '../lib/task.js';
 import { run as scopeCheck } from './scope-check.js';
 
@@ -122,6 +125,19 @@ export const run = (cfg, args) => {
   if (gitLines(['status', '--porcelain', '--', '.', ...unbooked], cfg.root).length) {
     console.error('\ngate: passed, but the work tree is dirty — commit, then run the gate again.');
     return 1;
+  }
+
+  // Last, on the clean tree: it swaps the task's source files out and back.
+  const base = baseRef(cfg);
+  if (base) {
+    const mainCopy = join(worktrees(cfg.root)[0]?.path ?? cfg.root, task.file);
+    const approved = existsSync(mainCopy) ? readTask(mainCopy, task.file) : task;
+    const red = checkRed(cfg, task, base, bookkeeping(cfg, task), approved);
+    if (!red.ok) {
+      console.error(`\ngate: ${red.note}`);
+      return 1;
+    }
+    console.log(`\ngate: ${red.note}`);
   }
 
   setField(path, 'gate', 'pass');

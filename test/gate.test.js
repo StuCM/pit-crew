@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { run } from '../src/commands/gate.js';
 import { config, sandbox, task } from './helpers.js';
@@ -70,4 +70,48 @@ test('code committed to the branch after the stamp fails the check, from either 
     assert.equal(got.code, 1, where);
     assert.match(got.out, /src\/a\.py/);
   }
+});
+
+const quiet = (fn) => {
+  const { log, error } = console;
+  const out = [];
+  console.log = (l) => out.push(String(l));
+  console.error = (l) => out.push(String(l));
+  try {
+    return { code: fn(), out: out.join('\n') };
+  } finally {
+    Object.assign(console, { log, error });
+  }
+};
+
+test('the gate does not stamp a task whose new test passes on the base too', () => {
+  const root = sandbox();
+  sh(root, 'init', '-q', '-b', 'main');
+  writeFileSync(join(root, 'add.sh'), 'echo 2\n');
+  sh(root, 'add', '-A');
+  sh(root, 'commit', '-qm', 'base');
+  sh(root, 'switch', '-qc', 'crew/007-thing');
+  mkdirSync(join(root, '.claude', 'tasks'), { recursive: true });
+  const file = join(root, '.claude', 'tasks', '007-thing.md');
+  writeFileSync(file, task({ files: ['add.sh', 'tests/add.sh', '.gitignore'] }));
+  writeFileSync(join(root, '.gitignore'), '.claude/\n');
+  writeFileSync(join(root, 'add.sh'), 'echo 3\n');
+  mkdirSync(join(root, 'tests'));
+  writeFileSync(join(root, 'tests', 'add.sh'), 'true\n');
+  sh(root, 'add', '-A');
+  sh(root, 'commit', '-qm', 'task');
+  const cfg = config(root, {
+    verify: 'true',
+    tests: { run: 'for f in {files}; do sh "$f" || exit 1; done' },
+  });
+  const failed = quiet(() => run(cfg, ['.claude/tasks/007-thing.md']));
+  assert.equal(failed.code, 1, failed.out);
+  assert.match(failed.out, /pass on main's code too/);
+  assert.doesNotMatch(readFileSync(file, 'utf8'), /gate: pass/);
+
+  writeFileSync(join(root, 'tests', 'add.sh'), '[ "$(sh add.sh)" = 3 ]\n');
+  sh(root, 'commit', '-qam', 'a real test');
+  const passed = quiet(() => run(cfg, ['.claude/tasks/007-thing.md']));
+  assert.equal(passed.code, 0, passed.out);
+  assert.match(readFileSync(file, 'utf8'), /gate: pass/);
 });

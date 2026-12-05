@@ -205,6 +205,8 @@ Talk it through with the user. Push on:
   `models.critical` only for the code the project brief says must not be wrong.
 - **Which part of the plan?** If there is one, set `part:` — it is how the
   worker and the reviewer reach the same diagram.
+- **Is it a refactor?** Its tests should pass before and after, so set
+  `red: none`; otherwise the gate requires a new test to fail on the base.
 
 Once `files:` is settled, ask whether the work already exists:
 
@@ -246,9 +248,18 @@ Before anyone approves, write the decision the whole piece of work rests on
 into the work file's `brief`. This is what the person actually checks: one
 card instead of every spec.
 
+`brief` holds the **shape** (`replace`, `extend`, `wrap`, `reuse`, `new`,
+chosen honestly: a helper beside a broken function is `wrap`), the
+**target**, the **direction**, the **rejected** road (always one, or
+`["none considered"]`), what was **decided** (each with its reason) and what
+is only **exploring**, from step 1's playback; and `order`, the build order.
+Read `work-file.md` for the example before writing it.
+
 Then spawn `crew-challenger` (`crew:crew-challenger` where namespaced) in the
-foreground, with the work file's path, the draft task files, and the person's
-words you relied on, quoted. It returns at most four points and a verdict.
+foreground, with the work file's path, the draft task files, the person's
+words you relied on, quoted, and the slugs of the other works in flight
+(`crew digest` lists them), so it can check this plan does not contradict
+them. It returns at most four points and a verdict.
 Record it in the work file's `challenge` (`work-file.md`).
 
 Do not argue with a point and do not answer it yourself: each one goes to the

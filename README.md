@@ -312,6 +312,7 @@ The keys worth understanding rather than accepting:
 | `verify` | the command that proves a task. The gate runs it and **will not stamp without it**, so a wrong one fails at the gate rather than here |
 | `quickVerify` | a faster subset, for iterating mid-task |
 | `prepare` | what the gate runs *before* verify, per worktree — an install, a fixture, a seed. A fresh worktree has none of them |
+| `tests` | `{ "run": "python3 -m unittest {files}" }`: how to run given test files. The gate then runs the task's new and changed tests on the base branch's code and refuses to stamp if they all pass there: a test that passes without the change does not test it. `patterns` overrides which files count as tests. A refactor's spec sets `red: none`. Unset, the gate says it skipped this |
 | `scopes.fromDir` | source roots. Every directory beneath them becomes a valid commit scope, so pointing this at the repo root makes the convention meaningless |
 | `environments` | where a task can be proven — see below, it is the one with teeth |
 | `reviewRounds` | rounds before a human decides. A round past this is two agents disagreeing, which is a decision |

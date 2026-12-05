@@ -33,6 +33,16 @@
       }
     },
     "ide": { "type": ["string", "null"], "description": "The editor `crew open <id>` starts on a task's worktree, e.g. \"zed\". One person's choice: set it in .claude/crew.local.json." },
+    "tests": {
+      "type": "object",
+      "required": ["run"],
+      "additionalProperties": false,
+      "description": "How the gate proves a task's new tests fail without its code. Unset: the check is skipped, and the gate says so.",
+      "properties": {
+        "run": { "type": "string", "minLength": 1, "description": "Runs the given test files: {files} marks where they go, else they are appended. E.g. \"python3 -m unittest {files}\", \"node --test {files}\"." },
+        "patterns": { "type": "array", "items": { "type": "string" }, "description": "Globs that make a file a test. Default: test/, tests/ and __tests__/ directories, *.test.*, *.spec.*, test_*.py, *_test.py, *_test.go." }
+      }
+    },
     "roles": {
       "type": "object",
       "additionalProperties": false,

@@ -23,6 +23,7 @@
     "session": { "type": "string" },
     "gate": { "enum": ["pass"] },
     "gateSha": { "type": "string", "pattern": "^[0-9a-f]{7,40}$" },
-    "gateAt": { "type": "string" }
+    "gateAt": { "type": "string" },
+    "red": { "enum": ["none"], "description": "A refactor: its tests should pass before and after, so the gate does not require them to fail on the base." }
   }
 }

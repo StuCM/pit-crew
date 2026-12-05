@@ -27,6 +27,8 @@ export const DEFAULTS = {
   verify: null,
   quickVerify: null,
   prepare: [],
+  // How the gate runs a task's new tests on the base's code: { run, patterns? }. See lib/red.js.
+  tests: null,
   reviewRounds: 2,
   models: { default: 'sonnet', critical: 'opus' },
   scopes: { fromDir: [], extra: [] },
