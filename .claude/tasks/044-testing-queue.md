@@ -48,10 +48,17 @@ What is missing:
 - What to check. The Definition of done items only a person can prove are not
   shown at the switch, and there is no pass or fail to record.
 - Opening the code. No `crew open <id>` for the task's worktree in the IDE
-  (an `ide` command in crew.local.json); the worktree can be opened as it is,
-  so the branch need not be released.
+  (an `ide` command in crew.local.json, `zed` for this person: `zed <worktree>`
+  opens it, `zed <file>:<line>` opens a file at a line); the worktree can be
+  opened as it is, so the branch need not be released. Stepping commit by
+  commit stays in the pit wall's review pane, which can open the file at the
+  line in the IDE.
 - The wrong-branch trap. Nothing warns when your own checkout is sitting on a
   crew task branch.
+
+Before specifying: the person has not used `crew preview` yet. Set it up on
+one real project first and note what gets in the way; that decides this
+task's order.
 
 Stub: to be specified through /crew:crew-spec once the tasks before it in the
 work's order have landed.
