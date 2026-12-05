@@ -525,11 +525,27 @@ orchestrator gets switched off.
 **One graph writer.** Workers and reviewers *propose* triples in the spec; only
 the orchestrator commits them. Parallel worktrees cannot race.
 
-**One orchestrator role, many chats.** A 200-message session holds reasons
-badly — the context fills and the early decisions are compressed away. State
-lives in the task files, the board and the graph, all of which survive a new
-session. A chat per feature or bug, primed from the repo and the graph, is the
-shape that works.
+**A coordinator and one lead per piece of work.** A 200-message session holds
+reasons badly: the context fills and the early decisions are compressed away,
+and an orchestrator that runs one feature becomes that feature's chat and
+loses the rest. So the coordinator keeps the overview and starts work, and
+each piece of work gets its own lead chat (`crew work <slug> lead <id>`) that
+specs, runs and closes it. Leads report through their work files, which the
+digest reads; nobody relays status by message. Task ids are reserved
+atomically, so several leads can number tasks at once.
+
+**The orchestrating chat does not implement.** It has the context and the
+change looks small, so writing it is faster than specifying it, and then
+nothing was gated, nothing reviewed, and there is no task to show for it.
+The role hook logs every edit it makes outside the planning files.
+
+**It does not plan unasked.** A person who wanted a spec in one message must
+not find themselves in a planning session; every route but the spec is a
+one-line offer.
+
+**It does not dig.** Reading the history, the graph and the files is the
+scout's job. A chat that searches fills with file dumps and stops being the
+one that keeps track of the whole piece of work.
 
 ## The pit wall
 

@@ -127,3 +127,25 @@ test('no payload, no role, or a role switched off: allowed, nothing logged', () 
   assert.deepEqual(log(root), []);
   assert.deepEqual(log(main(worker)), []);
 });
+
+test("a work's lead is held to the orchestrator's rules, logged as a lead", () => {
+  const root = repo();
+  mkdirSync(join(root, '.claude', 'crew', 'work'), { recursive: true });
+  writeFileSync(
+    join(root, '.claude', 'crew', 'work', 'smm.json'),
+    JSON.stringify({ title: 'SMM', lead: { session: 'L1', at: '2026-12-05' } }),
+  );
+  const cfg = config(root);
+  const edit = {
+    session_id: 'L1',
+    tool_name: 'Edit',
+    cwd: root,
+    tool_input: { file_path: join(root, 'src/x.js') },
+  };
+  assert.equal(decide(cfg, edit), null, 'logged by default, like the orchestrator');
+  assert.equal(log(root).at(-1).role, 'lead');
+  const strict = config(root, {
+    roles: { worker: 'enforce', orchestrator: 'log', lead: 'enforce' },
+  });
+  assert.equal(decide(strict, edit).permissionDecision, 'deny');
+});

@@ -124,12 +124,20 @@ const esc = (value) =>
 const copy = (label, text, then) =>
   `<button class="act" data-copy="${esc(text)}" data-then="${esc(then)}">${esc(label)}</button>`;
 
+// A work with a lead is talked about in that chat; one without gets a prompt
+// that makes a new chat its lead.
 const talk = (w) =>
-  copy(
-    'Talk about this',
-    `Let's pick up ${w.title} [${w.slug}]. Run \`crew digest ${w.slug}\` first, then tell me in a few lines where it stands and what needs me.`,
-    "paste it into this work's chat",
-  );
+  w.lead
+    ? copy(
+        'Talk about this',
+        `Where does ${w.title} stand, and what needs me? Run \`crew digest ${w.slug}\` first.`,
+        `paste it into the chat titled "${w.lead}"`,
+      )
+    : copy(
+        'Lead this',
+        `Lead ${w.title} [${w.slug}] in this chat (crew-orchestrate, "Leading a piece of work"), then tell me in a few lines where it stands and what needs me.`,
+        'paste it into a new chat',
+      );
 
 const answerBox = (slug, item) => `
   <div class="answer">
@@ -159,7 +167,7 @@ const workCard = (w, active) => {
     .map((k) => `<span class="seg ${k}" style="flex:${c[k] / total}"></span>`)
     .join('');
   return `<article class="work${active ? ' active' : ''}" data-at="${esc(w.lastActive ?? '')}">
-    <header><h3>${esc(w.title)}</h3><span class="pill">${esc(w.stage ?? 'no stage')}</span></header>
+    <header><h3>${esc(w.title)}</h3><span class="pill">${esc(w.stage ?? 'no stage')}${w.lead ? ` · led in ${esc(w.lead)}` : ''}</span></header>
     <div class="bar">${bar}</div>
     <p class="muted">${c.running} running · ${c.waiting} waiting · ${c.draft} draft · ${c.done} done · last moved ${esc(w.lastActive ?? '?')}</p>
     ${w.summary ? `<p>${esc(w.summary)}</p>` : ''}

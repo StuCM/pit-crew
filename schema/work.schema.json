@@ -15,6 +15,17 @@
       "description": "Moved on as the work moves. `closed` takes it out of the digest."
     },
     "touched": { "$ref": "#/definitions/date", "description": "Written by every save: when the work last moved." },
+    "lead": {
+      "type": "object",
+      "required": ["session", "at"],
+      "additionalProperties": false,
+      "description": "The chat that leads this work: `crew work <slug> lead <session-id>`. Not written to the graph.",
+      "properties": {
+        "session": { "type": "string", "minLength": 1 },
+        "at": { "$ref": "#/definitions/date" },
+        "title": { "type": "string" }
+      }
+    },
     "questions": {
       "type": "array",
       "description": "What the scout could not settle, for the person. Not written to the graph: an answer that changes the plan becomes a decision.",

@@ -180,9 +180,10 @@ export const taskForBranch = (cfg, branch) => {
  * role is left alone. A worker always runs in a worktree: the main checkout on
  * a task branch is the person trying the work, not a worker.
  */
-export const roleFor = (cfg, branch, sessionId, claim, inWorktree = true) => {
+export const roleFor = (cfg, branch, sessionId, claim, inWorktree = true, leading = false) => {
   if (inWorktree && taskForBranch(cfg, branch)) return 'worker';
   if (sessionId && claim?.session === sessionId) return 'orchestrator';
+  if (leading) return 'lead';
   return null;
 };
 

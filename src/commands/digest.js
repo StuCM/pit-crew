@@ -108,6 +108,7 @@ export const digestData = (cfg, now = new Date()) => {
       slug: work.slug,
       title: work.title ?? work.slug,
       stage: work.stage ?? null,
+      lead: work.lead ? (work.lead.title ?? work.lead.session) : null,
       lastActive: at || null,
       counts: counts(ofWork(work.slug), known),
     })),
@@ -194,7 +195,7 @@ export const digestText = (data) => {
       data.works.map((w) => {
         const c = w.counts;
         const mark = data.active?.slug === w.slug ? '   ← most recent' : '';
-        return `  ${w.title} [${w.slug}] — ${w.stage ?? 'no stage'}: ${c.running} running, ${c.waiting} waiting, ${c.draft} draft, ${c.done} done${mark}`;
+        return `  ${w.title} [${w.slug}] — ${w.stage ?? 'no stage'}: ${c.running} running, ${c.waiting} waiting, ${c.draft} draft, ${c.done} done${w.lead ? `, led in "${w.lead}"` : ''}${mark}`;
       }),
       SHOWN.works,
       'crew work',

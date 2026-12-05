@@ -51,7 +51,7 @@ const USAGE = `crew — a task loop for agents
 
   crew commit-msg <file>    the commit convention (git hook)
   crew pre-commit           staged-file format and lint (git hook)
-  crew orchestrator <cmd>   claim <session-id> [--force], show, release: this repo's orchestrator chat
+  crew coordinator <cmd>    claim <session-id> [--force], show, release: this repo's coordinator chat (alias: orchestrator)
   crew hook scope           PreToolUse: refuse a write outside files:
   crew hook role            PreToolUse: hold each role to its rules (roles in config)
   crew hook session         SessionStart: route work through crew-spec
@@ -85,6 +85,7 @@ const COMMANDS = {
   preview: () => import('./commands/preview.js'),
   suggest: () => import('./commands/changes.js').then((m) => ({ run: m.suggest })),
   orchestrator: () => import('./commands/orchestrator.js'),
+  coordinator: () => import('./commands/orchestrator.js'),
   init: () => import('./commands/init.js'),
   'spec-template': () => import('./commands/init.js').then((m) => ({ run: m.template })),
 };

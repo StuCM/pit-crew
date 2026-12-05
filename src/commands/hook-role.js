@@ -21,7 +21,7 @@ import {
   roleFor,
 } from '../lib/roles.js';
 import { readClaim } from './orchestrator.js';
-import { mainRoot } from './work.js';
+import { ledBy, mainRoot } from './work.js';
 
 export const SHADOW_LOG = join('.claude', 'crew', 'would-deny.jsonl');
 
@@ -70,7 +70,7 @@ const refusal = (cfg, role, payload, branch) => {
     return found && { ...found, target: command };
   }
   // The scope hook already holds a worker's writes to its files: list.
-  if (role !== 'orchestrator') return null;
+  if (role === 'worker') return null;
   const target = input.file_path || input.notebook_path;
   if (typeof target !== 'string' || !target) return null;
   const path = isAbsolute(target) ? target : resolve(payload.cwd || cfg.root, target);
@@ -81,8 +81,17 @@ const refusal = (cfg, role, payload, branch) => {
 export const run = (cfg, _args, payload = readStdin()) => {
   if (!payload) return 0;
   const branch = currentBranch(cfg.root);
-  const role = roleFor(cfg, branch, payload.session_id, readClaim(cfg), !isMainCheckout(cfg.root));
-  const mode = role && (cfg.roles?.[role] ?? 'off');
+  const leading = Boolean(ledBy(cfg, payload.session_id));
+  const role = roleFor(
+    cfg,
+    branch,
+    payload.session_id,
+    readClaim(cfg),
+    !isMainCheckout(cfg.root),
+    leading,
+  );
+  // A lead is held to the orchestrator's rules unless roles.lead says otherwise.
+  const mode = role && (cfg.roles?.[role] ?? cfg.roles?.orchestrator ?? 'off');
   if (!role || mode === 'off') return 0;
 
   const found = refusal(cfg, role, payload, branch);

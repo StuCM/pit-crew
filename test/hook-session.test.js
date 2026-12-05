@@ -62,12 +62,12 @@ test('the main checkout left on a task branch is warned about, first', () => {
 
 test('the orchestrator, a side chat and an unclaimed repo each hear their own role', () => {
   const root = repo(true);
-  assert.match(say(root, 'a'), /No orchestrator is set.*Your session id is a\./);
+  assert.match(say(root, 'a'), /No coordinator is set.*Your session id is a\./);
   claim(root, 'a');
-  assert.match(say(root, 'a'), /You are the orchestrator for t, titled Orchestrator · t/);
+  assert.match(say(root, 'a'), /You are the coordinator for t, titled Coordinator · t/);
   assert.match(
     say(root, 'b'),
-    /Orchestrator · t is the orchestrator.*You are a side chat.*Your session id is b\./,
+    /Coordinator · t is the coordinator.*You are a side chat.*Your session id is b\./,
   );
 });
 
@@ -85,7 +85,7 @@ test('empty or invalid stdin still gets the no-orchestrator text', () => {
   for (const input of ['', 'not json']) {
     assert.match(
       JSON.parse(hook(root, input)).hookSpecificOutput.additionalContext,
-      /No orchestrator is set/,
+      /No coordinator is set/,
     );
   }
 });
@@ -151,4 +151,25 @@ test('a fresh start gets the digest too; a side chat and an empty repo do not', 
 test('a worker on its task branch hears nothing, digest or not', () => {
   const path = worktree(withWork());
   assert.equal(hook(path, JSON.stringify({ session_id: 'a', source: 'compact' })), '');
+});
+
+test("a work's lead hears that it leads that work, and that work's digest, not the repo's", () => {
+  const root = repo(true);
+  mkdirSync(join(root, '.claude', 'crew', 'work'), { recursive: true });
+  writeFileSync(
+    join(root, '.claude', 'crew', 'work', 'smm.json'),
+    JSON.stringify({ title: 'SMM labels', stage: 'spec' }),
+  );
+  writeFileSync(
+    join(root, '.claude', 'crew', 'work', 'other.json'),
+    JSON.stringify({ title: 'Other thing', stage: 'spec' }),
+  );
+  claim(root, 'a');
+  execFileSync('node', [CLI, 'work', 'smm', 'lead', 'L'], { cwd: root });
+  const said = say(root, 'L');
+  assert.match(said, /You lead one piece of work in t: SMM labels \[smm\]/);
+  assert.match(said, /crew task new <slug> --work smm/);
+  assert.match(said, /Where your work stands \(crew digest smm\)/);
+  assert.doesNotMatch(said, /Other thing/);
+  assert.doesNotMatch(said, /You are a side chat/);
 });

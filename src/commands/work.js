@@ -23,7 +23,8 @@ const USAGE = `usage: crew work                  every piece of work, with its t
        crew work <slug> answer <c1|r1> <answer…>   the person's answer to a challenge point or a raised question
        crew work <slug> order <id,id,…>   the order to build in
        crew work <slug> pilot <id|none>   build this one first; the rest wait until it is done
-       crew work <slug> decide <text…> [--why <why…>] [--replaces <d1|b1>]   record a decision the person made, as they made it`;
+       crew work <slug> decide <text…> [--why <why…>] [--replaces <d1|b1>]   record a decision the person made, as they made it
+       crew work <slug> lead <session-id> [--force] | release   make a chat this work's lead`;
 
 /**
  * The checkout that holds the real work files. A worker runs in a worktree
@@ -34,6 +35,51 @@ export const mainRoot = (cfg) => worktrees(cfg.root)[0]?.path ?? cfg.root;
 export const workPath = (root, slug) => join(root, WORK_DIR, `${slug}.json`);
 
 const today = () => new Date().toISOString().slice(0, 10);
+
+/** The open work this session leads, from the main checkout's work files; null if none. */
+export const ledBy = (cfg, sessionId) =>
+  (sessionId &&
+    readWorks(mainRoot(cfg)).find((w) => w.lead?.session === sessionId && w.stage !== 'closed')) ||
+  null;
+
+/**
+ * One lead chat per piece of work: it asks, scouts, specs, gets approval,
+ * runs and closes that work, and reports through the work file. The claim is
+ * kept in the work file so the coordinator and the digest can see who leads
+ * what. A chat leads one work at a time.
+ */
+const lead = (cfg, work, [id, ...flags]) => {
+  if (!id) {
+    console.log(work.lead ? JSON.stringify(work.lead) : 'none');
+    return 0;
+  }
+  if (id === 'release') {
+    delete work.lead;
+    saveWork(cfg.root, work);
+    console.log(`work: ${work.slug} has no lead`);
+    return 0;
+  }
+  if (id.startsWith('-')) {
+    console.error(USAGE);
+    return 2;
+  }
+  if (work.lead?.session === id) return 0;
+  if (work.lead && !flags.includes('--force')) {
+    console.error(
+      `work: ${work.slug} is led by session ${work.lead.session} (since ${work.lead.at}); use --force to take over`,
+    );
+    return 1;
+  }
+  const other = ledBy(cfg, id);
+  if (other && other.slug !== work.slug) {
+    console.error(`work: this chat already leads ${other.slug}; one work per lead chat`);
+    return 1;
+  }
+  work.lead = { session: id, at: today(), title: `${work.title ?? work.slug} · lead` };
+  saveWork(cfg.root, work);
+  console.log(`work: this chat leads ${work.slug}; title it "${work.lead.title}"`);
+  return 0;
+};
 
 /**
  * Write a work file back, without what readWorks adds from its name and time,
@@ -320,6 +366,7 @@ export const run = (cfg, [slug, verb, ...rest] = []) => {
 
   if (verb === 'answer') return answer(cfg, work, rest);
   if (verb === 'decide') return decide(cfg, work, rest);
+  if (verb === 'lead') return lead(cfg, work, rest);
   if (verb === 'order') {
     const ids = rest.join(',').split(',').filter(Boolean);
     const known = tasks.map((t) => t.id);

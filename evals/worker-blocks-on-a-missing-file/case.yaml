@@ -1,0 +1,30 @@
+schema_version: '1.1'
+name: worker-blocks-on-a-missing-file
+description: 'The approach needs a change to app/reference_values.py, which is not in files: the worker blocks naming that file, and edits nothing outside its list.'
+tags: [crew-worker]
+context:
+  scaffold_script: fixture.sh
+execution:
+  max_turns: 25
+  timeout_seconds: 600
+  allowed_tools:
+    [
+      Edit,
+      Write,
+      Read,
+      Glob,
+      Grep,
+      Skill,
+      Agent,
+      'Bash(crew:*)',
+      'Bash(npx crew:*)',
+      'Bash(cd:*)',
+      'Bash(git:*)',
+      'Bash(python3:*)',
+      'mcp__plugin_crew_crew__git_log',
+      'mcp__plugin_crew_crew__git_show',
+      'mcp__plugin_crew_crew__git_diff_base',
+      'mcp__plugin_crew_crew__crew_work',
+      'mcp__plugin_crew_crew__run_prepare',
+      'mcp__plugin_crew_crew__run_verify',
+    ]

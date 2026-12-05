@@ -2,7 +2,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { currentDecisions, groupView, lastActive, problems, run } from '../src/commands/work.js';
+import {
+  currentDecisions,
+  groupView,
+  lastActive,
+  ledBy,
+  problems,
+  run,
+} from '../src/commands/work.js';
 import { frontmatter } from '../src/lib/task.js';
 import { WORK_DIR } from '../src/lib/wall.js';
 import { config, sandbox, writeTask } from './helpers.js';
@@ -232,4 +239,50 @@ test('a work is as recent as the latest date it records, not its file time', () 
     '2025-03-04',
   );
   assert.equal(lastActive({ updated: Date.parse('2024-05-06T10:00:00Z') }), '2024-05-06');
+});
+
+const quiet = (fn) => {
+  const { log, error } = console;
+  console.log = () => {};
+  console.error = () => {};
+  try {
+    return fn();
+  } finally {
+    Object.assign(console, { log, error });
+  }
+};
+
+test('a work has one lead chat, a chat leads one work, and --force takes over', () => {
+  const root = sandbox();
+  mkdirSync(join(root, WORK_DIR), { recursive: true });
+  for (const slug of ['a', 'b'])
+    writeFileSync(join(root, WORK_DIR, `${slug}.json`), JSON.stringify({ title: slug }));
+  const cfg = config(root);
+  assert.equal(
+    quiet(() => run(cfg, ['a', 'lead', 'L1'])),
+    0,
+  );
+  assert.equal(ledBy(cfg, 'L1').slug, 'a');
+  assert.equal(
+    quiet(() => run(cfg, ['a', 'lead', 'L2'])),
+    1,
+    'already led',
+  );
+  assert.equal(
+    quiet(() => run(cfg, ['b', 'lead', 'L1'])),
+    1,
+    'one work per chat',
+  );
+  assert.equal(
+    quiet(() => run(cfg, ['a', 'lead', 'L2', '--force'])),
+    0,
+  );
+  assert.equal(ledBy(cfg, 'L1'), null);
+  assert.equal(
+    quiet(() => run(cfg, ['a', 'lead', 'release'])),
+    0,
+  );
+  assert.equal(ledBy(cfg, 'L2'), null);
+  const saved = JSON.parse(readFileSync(join(root, WORK_DIR, 'a.json'), 'utf8'));
+  assert.equal(saved.lead, undefined);
 });
