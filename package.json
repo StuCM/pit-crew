@@ -48,7 +48,7 @@
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.js\"",
-    "eval": "claude plugin eval . --scaffold --trust-plugin --no-publish --mocks off --allow-tools Edit \"Bash(git log:*)\" \"Bash(git show:*)\" \"Bash(git diff:*)\" mcp__plugin_crew_crew__git_log mcp__plugin_crew_crew__git_show mcp__plugin_crew_crew__git_diff_base mcp__plugin_crew_crew__graph_chain mcp__plugin_crew_crew__graph_files mcp__plugin_crew_crew__graph_traps mcp__plugin_crew_crew__graph_decisions mcp__plugin_crew_crew__graph_tree mcp__plugin_crew_crew__crew_plan mcp__plugin_crew_crew__crew_work mcp__plugin_crew_crew__run_prepare mcp__plugin_crew_crew__run_verify",
+    "eval": "claude plugin eval . --scaffold --trust-plugin --no-publish --mocks off --allow-tools Edit Write \"Bash(crew:*)\" \"Bash(npx crew:*)\" \"Bash(cd:*)\" \"Bash(git:*)\" \"Bash(python3:*)\" \"Bash(git log:*)\" \"Bash(git show:*)\" \"Bash(git diff:*)\" mcp__plugin_crew_crew__git_log mcp__plugin_crew_crew__git_show mcp__plugin_crew_crew__git_diff_base mcp__plugin_crew_crew__graph_chain mcp__plugin_crew_crew__graph_files mcp__plugin_crew_crew__graph_traps mcp__plugin_crew_crew__graph_decisions mcp__plugin_crew_crew__graph_tree mcp__plugin_crew_crew__crew_plan mcp__plugin_crew_crew__crew_work mcp__plugin_crew_crew__run_prepare mcp__plugin_crew_crew__run_verify",
     "version": "node scripts/version.js && git add .claude-plugin planning/.claude-plugin",
     "lint": "oxlint",
     "format": "oxfmt --write",

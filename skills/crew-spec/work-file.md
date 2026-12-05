@@ -48,19 +48,7 @@ does.
   built the code most often says "no, just replace it", so name the target
   precisely.
 - **rejected** always has an entry. If no other road was considered, write
-  `"none considered"`. That itself tells the person something.
-- **decided** and **exploring** come from step 1's playback, in their words.
-  Each decided line keeps its reason when they gave one: it is what the
-  memory graph records as the decision's rationale.
-- **order** is the order to build in, by task id.
-
-- **shape** is one of `replace`, `extend`, `wrap`, `reuse`, `new`. Choose it
-  honestly. A plan that adds a helper beside a broken function is `wrap`, even
-  if every step looks like a fix. `wrap` and `extend` are where a person who
-  built the code most often says "no, just replace it", so name the target
-  precisely.
-- **rejected** always has an entry. If no other road was considered, write
-  `"none considered"`.
+  `["none considered"]`. That itself tells the person something.
 - **decided** and **exploring** come from step 1's playback, in their words.
   Each decided line keeps its reason when they gave one: it is what the
   memory graph records as the decision's rationale.

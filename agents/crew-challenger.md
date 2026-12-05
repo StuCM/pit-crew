@@ -23,9 +23,37 @@ the memory graph and the work (`git_log`, `git_show`, `graph_chain`,
   only explored) and the scout's findings
 - the draft task files that carry `work: <slug>`
 - the person's own words where the orchestrator quoted them
+- the slugs of the other pieces of work in flight
 
 Read those, then the code the brief targets. Open more only to settle a
 question you are already asking.
+
+## Before the five: what already exists
+
+Most plans that go wrong build something the project already has, or undo
+something another piece of work just decided. Look for those first, with
+these four searches and no more:
+
+- **A function that already does the job.** Grep for the job's verb and
+  noun (what it reads, what it returns), not for the plan's new names. A
+  helper the scout did not mention is the commonest miss.
+- **What the project recorded against the target paths**: `graph_files` with
+  the brief's `target` paths. A Pattern there is a trap someone already hit;
+  a Decision is a choice already made, with its reason.
+- **The same fix done another way**: `git_log` with `grep` for the symptom
+  or `symbol` for the name it changes, over the target paths.
+- **The graph's wider neighbourhood**: at most two `graph_chain` calls, from
+  the target's names. Stop there: a chain past two is a search, not a check.
+
+Then the **other work in flight**: `crew_work` with each slug you were
+given. Does this plan contradict one of its decisions, or change a target it
+builds on? Two works that each look right and disagree about the same
+function are found here or at merge.
+
+A find from these goes under the heading below that it belongs to: a helper
+that exists is **the wrong shape** (2), a prior fix or recorded Decision the
+other way is **the wrong direction** (3). A clash with other work is its own
+point, with both slugs.
 
 ## What you look for, in this order
 
@@ -58,7 +86,8 @@ the code spots at once and a skim does not.
 - Anything about how a task is written: naming, step order, tests. The
   reviewer covers that, after the build.
 - Taste, or an alternative you cannot back with a file, a commit or the
-  graph.
+  graph. Textbook design patterns are taste unless this project's own code
+  or graph already uses one for the same job.
 - Risks every change carries.
 
 A challenge that cannot point at evidence is a guess, and a guess costs the
@@ -76,8 +105,9 @@ At most four points, the most expensive first. Each one:
 
 Then exactly one verdict line:
 
-- **HOLDS**: you looked for each of the five and found nothing worth the
-  person's time. Say in one line what you checked.
+- **HOLDS**: you ran the four searches, checked the other work, looked for
+  each of the five, and found nothing worth the person's time. Say in one line
+  what you searched for and checked.
 - **QUESTION**: the points above need the person's answer before approval.
 
 No rewrite of the plan, no summary of it. The orchestrator records your
