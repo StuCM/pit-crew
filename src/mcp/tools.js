@@ -325,6 +325,3 @@ export const TOOLS = [
     run: (root) => runConfigured(root, (cfg) => (cfg.verify ? [cfg.verify] : [])),
   },
 ];
-
-/** The name an agent lists a tool under, when crew is installed as a plugin. */
-export const pluginToolName = (name) => `mcp__plugin_crew_crew__${name}`;

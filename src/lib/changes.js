@@ -4,7 +4,6 @@
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, realpathSync } from 'node:fs';
-import { join } from 'node:path';
 import { git, gitLines } from './git.js';
 import { bookkeeping, declaredFiles, inScope } from './task.js';
 
@@ -173,17 +172,6 @@ export const commitChanges = (cfg, sha) => {
     files: parseDiff(text.slice(0, MAX_DIFF)),
     truncated: text.length > MAX_DIFF,
   };
-};
-
-/** The two sides of one file, for a side-by-side view in an editor. */
-export const fileSides = (cfg, changes, path) => {
-  const file = changes.files?.find((f) => f.path === path);
-  if (!file) return null;
-  const before = git(['show', `${changes.base}:${file.oldPath ?? path}`], cfg.root) ?? '';
-  const after = changes.worktree
-    ? join(changes.worktree, path)
-    : (git(['show', `${changes.branch}:${path}`], cfg.root) ?? '');
-  return { before, after, afterIsPath: Boolean(changes.worktree) };
 };
 
 const commitInfo = (cfg, sha) => {

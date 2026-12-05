@@ -9,6 +9,11 @@ Only the orchestrator does this. Workers never push and never deploy.
 
 ## 1. Check the status, and the stamp
 
+Read the status from `crew digest` or `crew board --json`, not from the task
+file in this checkout: that copy is the spec as approved. The worker writes
+its status and the gate stamp into its own copy, in its worktree or on its
+branch, and crew reads that one.
+
 - `done` → go to step 2.
 - `pending-<env>` → ask whether it has been checked in that environment. If it
   has not, leave it. Such a task merged as "done" is exactly the failure the
@@ -18,6 +23,9 @@ Only the orchestrator does this. Workers never push and never deploy.
 ```sh
 crew gate --check .claude/tasks/<id>-<slug>.md
 ```
+
+Run it as it is, from this checkout: it reads the worker's stamp and checks
+it against the task's branch.
 
 This is not a formality. It says whether the gate passed on the code that is
 actually on the branch, or whether something landed afterwards that nothing has
