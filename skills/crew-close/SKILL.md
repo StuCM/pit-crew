@@ -51,33 +51,28 @@ body from `.github/pull_request_template.md` when there is one. Set the task
 file's `branch:` to the new name. The merge, the worktree removal and step 4
 wait until the PR lands.
 
-The task file is never committed on the branch, so the merge does not bring
-it in: the worker's copy lives in the worktree, and the board reads it there.
-Before removing the worktree, copy it over the main checkout's copy
-(`cp <worktree>/<task file> <task file>`) so its status and notes survive. Do
-not commit it.
-
 Otherwise merge locally:
 
 ```sh
 git checkout <baseBranch> && git merge --no-ff <branch>
 <the project's verify command>
-git worktree remove <worktree>
-```
-
-If the task ran in its own chat (a card), archive that chat once the merge
-and `git worktree remove` have succeeded, with the session-archive tool if it
-is available. A card returns a chip
-id, not a session id, so find the chat by the task's `session:` if the worker
-recorded one, else with `list_sessions` by its title `Task <id>: …`. If
-neither finds it, or there is no archive tool, tell the person which chat to
-close.
-
-```sh
-git branch -d <branch>
-crew board
 crew log .claude/tasks/<id>-<slug>.md close
+crew tidy
 ```
+
+`crew tidy` does the clean-up, and only what is safe: it keeps the worker's
+copy of the task file (never committed, so the merge does not bring it in),
+removes the worktree if it is merged and clean, deletes the merged branch,
+marks the work closed when all its tasks are done, and files done tasks under
+`.claude/tasks/done/`, off the board. Anything it would not touch it lists
+under **Left alone**, with why; tell the person.
+
+It ends by naming the finished tasks' chats. If the task ran in its own chat
+(a card), archive it with the session-archive tool if it is available. A card
+returns a chip id, not a session id, so find the chat by the task's `session:`
+if the worker recorded one, else with `list_sessions` by its title
+`Task <id>: …`. If neither finds it, or there is no archive tool, tell the
+person which chat to close.
 
 Verify on the base branch after merging, not just in the worktree — two tasks
 that each passed alone can still fail together. The baseline is whatever the

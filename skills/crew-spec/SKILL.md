@@ -311,10 +311,13 @@ see it; finding it at dispatch is a round too late. If it prints nothing, say
 ## 4. Write it
 
 ```sh
-crew spec-template > .claude/tasks/<NNN>-<slug>.md
+crew task new <slug> --work <work slug> --title <what changes, in the user's terms>
 ```
 
-Next free number, three digits. Fill every section. The Definition of done is
+It prints the file it wrote, with the id, slug, branch and work filled in.
+Never choose the number yourself: other chats may be writing specs at the same
+time, and the command is what keeps two of them from taking one id. Fill every
+section. The Definition of done is
 the one that matters most: the reviewer executes it literally, so nothing in it
 may be a matter of taste. Each item must be checkable by someone who was not in
 this conversation.

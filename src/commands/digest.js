@@ -11,6 +11,7 @@ import { readWorks } from '../lib/wall.js';
 import { readLiveTasks } from '../lib/worktrees.js';
 import { waitReason } from './board.js';
 import { readParked } from './park.js';
+import { untidy, untidyLine } from './tidy.js';
 import { currentDecisions, lastActive, mainRoot, openRaised } from './work.js';
 
 /** The text digest is never longer than this, so it costs the same however much is going on. */
@@ -123,7 +124,17 @@ export const digestData = (cfg, now = new Date()) => {
       replaced: current.replaced,
     },
     parked: { count: parked.length, newest: parked.slice(-SHOWN.parked).toReversed() },
+    untidy: tidyCounts(cfg),
   };
+};
+
+// git can be missing or the base branch absent; the digest says nothing rather than fail.
+const tidyCounts = (cfg) => {
+  try {
+    return untidy(cfg);
+  } catch {
+    return { worktrees: 0, branches: 0, tasks: 0 };
+  }
 };
 
 const waitLine = (w, titles) => {
@@ -198,6 +209,7 @@ export const digestText = (data) => {
       SHOWN.ungrouped,
       'crew board',
     ),
+    ...[data.untidy && untidyLine(data.untidy)].filter(Boolean),
   ];
   const a = data.active;
   const decided = a

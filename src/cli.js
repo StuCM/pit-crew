@@ -32,12 +32,14 @@ const USAGE = `crew — a task loop for agents
   crew review <task>        open a review round, refusing one past the limit
   crew board                render BOARD.md from the task files (--json: print them instead)
   crew log <task> <event>   append one line to the cost log
+  crew task new <slug>      write the next task file, with an id no other chat can take
   crew task <id> <change>   set status|model|env, approve, or edit (JSON on stdin)
   crew work [slug]          a piece of work's decision card and tasks
   crew work <slug> approve  approve the card and every draft task in it
   crew work <slug> decide   record a decision the person made, when they make it
   crew park <text>          park a tangent without making it a task (list, drop, promote)
   crew digest [slug]        where things stand: waiting on you, in flight, decided, parked
+  crew tidy [--dry-run]     remove merged worktrees and branches, close finished work, file done tasks
   crew changes <id|slug>    what a task or group changed, from git (--commit, --file, --grep)
   crew suggest <id> <path> <line|-> <note>   a change for crew fix to fold into its commit
   crew preview <id|group <slug>|main>   the one running preview shows this (init, status, keep, drop)
@@ -71,6 +73,7 @@ const COMMANDS = {
   work: () => import('./commands/work.js'),
   park: () => import('./commands/park.js'),
   digest: () => import('./commands/digest.js'),
+  tidy: () => import('./commands/tidy.js'),
   changes: () => import('./commands/changes.js'),
   preview: () => import('./commands/preview.js'),
   suggest: () => import('./commands/changes.js').then((m) => ({ run: m.suggest })),

@@ -30,10 +30,14 @@ export const globalHooksDir = () =>
 
 // A project's own copy wins, so a template edited to suit the repo is not
 // quietly replaced by the packaged one on every upgrade.
-export const template = (cfg) => {
+/** The task template: the project's own copy if it made one, else crew's. */
+export const templateText = (cfg) => {
   const own = join(cfg.root, '.claude', 'crew', 'templates', 'task.md');
-  const from = existsSync(own) ? own : join(PACKAGE, 'templates', 'task.md');
-  process.stdout.write(readFileSync(from, 'utf8'));
+  return readFileSync(existsSync(own) ? own : join(PACKAGE, 'templates', 'task.md'), 'utf8');
+};
+
+export const template = (cfg) => {
+  process.stdout.write(templateText(cfg));
   return 0;
 };
 

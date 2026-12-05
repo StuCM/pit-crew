@@ -13,20 +13,20 @@ import { frontmatter, readTasks } from './task.js';
 
 const exec = promisify(execFile);
 
-const dirtyFiles = (path) => gitLines(['status', '--porcelain'], path);
+export const dirtyFiles = (path) => gitLines(['status', '--porcelain'], path);
 
-const isGone = (tree) => tree.prunable || !existsSync(tree.path);
+export const isGone = (tree) => tree.prunable || !existsSync(tree.path);
 
 // Branch names come from the page, so only one that exists here is passed on.
 const isBranch = (cfg, name) =>
   typeof name === 'string' && !name.startsWith('-') && branches(cfg.root).includes(name);
 
-const baseRef = (cfg) =>
+export const baseRef = (cfg) =>
   [cfg.baseBranch, `origin/${cfg.baseBranch}`].find((ref) =>
     git(['rev-parse', '--verify', '--quiet', ref], cfg.root),
   ) ?? null;
 
-const isMerged = (cfg, base, ref) =>
+export const isMerged = (cfg, base, ref) =>
   Boolean(base && ref) && git(['merge-base', '--is-ancestor', ref, base], cfg.root) !== null;
 
 const aheadBehind = (cfg, base, ref) => {
@@ -48,7 +48,7 @@ const readReturn = (main) => {
   }
 };
 
-const taskFor = (cfg, tasks, tree) =>
+export const taskFor = (cfg, tasks, tree) =>
   tasks.find(
     (t) =>
       (tree.branch && t.meta.branch === tree.branch) ||
