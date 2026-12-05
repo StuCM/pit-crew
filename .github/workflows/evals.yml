@@ -1,9 +1,19 @@
 name: Skill evals
 
-# The eval suite runs Claude against the plugin's skills and agents, so it
-# costs money and is too variable to gate every push. Run it by hand before a
-# release, or after changing a skill or agent prompt.
+# The eval suite runs Claude against the plugin's skills and agents. It runs on
+# every pull request that changes a prompt, one run per case to keep the cost
+# near $2, and by hand with more runs before a release.
 on:
+  pull_request:
+    paths:
+      - 'skills/**'
+      - 'agents/**'
+      - 'hooks/**'
+      - 'evals/**'
+      - 'planning/skills/**'
+      - 'src/commands/hook-*.js'
+      - 'scripts/eval-summary.js'
+      - '.github/workflows/evals.yml'
   workflow_dispatch:
     inputs:
       runs:
@@ -16,13 +26,32 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   evals:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      # A pull request has no inputs, so it takes the cheap defaults.
+      RUNS: ${{ inputs.runs || '1' }}
+      THRESHOLD: ${{ inputs.threshold || '0.8' }}
+      # Pull requests from forks get no secrets; the job then skips, not fails.
+      HAS_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - name: No API key
+        if: env.HAS_KEY != 'true'
+        run: |
+          echo "## Skill evals" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "Skipped: no ANTHROPIC_API_KEY secret here (a fork, or none configured)." >> "$GITHUB_STEP_SUMMARY"
+
+      - if: env.HAS_KEY == 'true'
+        uses: actions/checkout@v4
+      - if: env.HAS_KEY == 'true'
+        uses: actions/setup-node@v4
         with:
           node-version: 22
 
@@ -30,21 +59,29 @@ jobs:
       # needs bubblewrap and socat, and Ubuntu 24.04 blocks the unprivileged
       # user namespaces bubblewrap relies on unless told otherwise.
       - name: Sandbox for shell tools
+        if: env.HAS_KEY == 'true'
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q bubblewrap socat
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
 
-      - run: npm install --global @anthropic-ai/claude-code
+      - if: env.HAS_KEY == 'true'
+        run: npm install --global @anthropic-ai/claude-code
 
+      # Exits 1 when a case scores below the threshold, which fails the check.
       - name: Run the suite
+        if: env.HAS_KEY == 'true'
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
-          npm run eval -- --runs "${{ inputs.runs }}" --threshold "${{ inputs.threshold }}" \
+          npm run eval -- --runs "$RUNS" --threshold "$THRESHOLD" \
             --json evals/results/ci.json --max-cost-usd 15
 
-      - if: always()
+      - name: Summary
+        if: always() && env.HAS_KEY == 'true'
+        run: node scripts/eval-summary.js evals/results/ci.json >> "$GITHUB_STEP_SUMMARY"
+
+      - if: always() && env.HAS_KEY == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: eval-results
