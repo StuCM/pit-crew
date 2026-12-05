@@ -30,10 +30,14 @@ export const globalHooksDir = () =>
 
 // A project's own copy wins, so a template edited to suit the repo is not
 // quietly replaced by the packaged one on every upgrade.
-export const template = (cfg) => {
+/** The task template: the project's own copy if it made one, else crew's. */
+export const templateText = (cfg) => {
   const own = join(cfg.root, '.claude', 'crew', 'templates', 'task.md');
-  const from = existsSync(own) ? own : join(PACKAGE, 'templates', 'task.md');
-  process.stdout.write(readFileSync(from, 'utf8'));
+  return readFileSync(existsSync(own) ? own : join(PACKAGE, 'templates', 'task.md'), 'utf8');
+};
+
+export const template = (cfg) => {
+  process.stdout.write(templateText(cfg));
   return 0;
 };
 
@@ -71,34 +75,48 @@ const writeHooks = (dir) => {
   }
 };
 
-const SCOPE_HOOK = {
-  matcher: 'Edit|Write|NotebookEdit',
-  hooks: [{ type: 'command', command: 'npx --no-install crew hook scope', timeout: 10 }],
-};
+const PRE_TOOL_HOOKS = [
+  {
+    name: 'scope',
+    matcher: 'Edit|Write|NotebookEdit',
+    command: 'npx --no-install crew hook scope',
+  },
+  {
+    name: 'role',
+    matcher: 'Bash|Edit|Write|NotebookEdit',
+    command: 'npx --no-install crew hook role',
+  },
+];
 
 /**
- * Adds the scope hook to .claude/settings.json without disturbing anything
- * else in it. Recognised by its command string, so running init twice does
- * not install it twice.
+ * Adds the scope and role hooks to .claude/settings.json without disturbing
+ * anything else in it. Each is recognised by its command string, so running
+ * init twice does not install either twice.
  */
-const addScopeHook = (root) => {
+export const addScopeHook = (root) => {
   const path = join(root, '.claude', 'settings.json');
   const settings = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : {};
 
   settings.hooks ??= {};
   settings.hooks.PreToolUse ??= [];
 
-  const already = settings.hooks.PreToolUse.some((entry) =>
-    (entry.hooks || []).some((hook) => (hook.command || '').includes('crew hook scope')),
-  );
-  if (already) {
-    console.log('  kept    .claude/settings.json (scope hook already present)');
-    return;
+  let changed = false;
+  for (const { name, matcher, command } of PRE_TOOL_HOOKS) {
+    const already = settings.hooks.PreToolUse.some((entry) =>
+      (entry.hooks || []).some((hook) => (hook.command || '').includes(`crew hook ${name}`)),
+    );
+    if (already) {
+      console.log(`  kept    .claude/settings.json (${name} hook already present)`);
+      continue;
+    }
+    settings.hooks.PreToolUse.push({ matcher, hooks: [{ type: 'command', command, timeout: 10 }] });
+    console.log(`  updated .claude/settings.json (PreToolUse ${name} hook)`);
+    changed = true;
   }
-
-  settings.hooks.PreToolUse.push(SCOPE_HOOK);
-  writeFileSync(path, `${JSON.stringify(settings, null, 2)}\n`);
-  console.log('  updated .claude/settings.json (PreToolUse scope hook)');
+  if (changed) {
+    mkdirSync(join(root, '.claude'), { recursive: true });
+    writeFileSync(path, `${JSON.stringify(settings, null, 2)}\n`);
+  }
 };
 
 /** Does a hooks path already reach this repository? Then do not write our own. */
@@ -228,7 +246,11 @@ const SECTIONS = [
     },
   },
   { name: 'hooks', what: 'the git hooks, and core.hooksPath', run: installRepoHooks },
-  { name: 'scope', what: 'the PreToolUse scope hook in .claude/settings.json', run: addScopeHook },
+  {
+    name: 'scope',
+    what: 'the PreToolUse scope and role hooks in .claude/settings.json',
+    run: addScopeHook,
+  },
   { name: 'plans', what: 'the planning layer: .claude/plans/ and its manifest', run: installPlans },
   {
     name: 'template',

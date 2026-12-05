@@ -6,11 +6,14 @@
 // six that each crash differently.
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { TASK_STATE, branches, git, gitLines } from '../lib/git.js';
 import { problems, statuses } from '../lib/config.js';
+import { loadSchema, validate } from '../lib/schema.js';
 import { readTasks } from '../lib/task.js';
+import { WORK_DIR } from '../lib/wall.js';
+import { PARKED_FILE } from './park.js';
 import { onPath } from './preflight.js';
 import { planPaths } from './plan.js';
 
@@ -61,6 +64,42 @@ export const briefRestatedValues = (text) => {
     if (match) hits.push({ line: i + 1, value: match[0] });
   });
   return hits;
+};
+
+const readJsonFile = (path) => {
+  try {
+    return { value: JSON.parse(readFileSync(path, 'utf8')) };
+  } catch (err) {
+    return { error: err.message };
+  }
+};
+
+/**
+ * Work files, the parked list and task frontmatter that do not fit their
+ * schemas in schema/. These files are the project's memory, and the digest
+ * and the graph read them for years; a field written under the wrong name is
+ * a decision that silently goes missing.
+ */
+export const memoryProblems = (root, tasksDir) => {
+  const out = [];
+  const report = (file, found) => {
+    for (const problem of found.slice(0, 5)) out.push(`${file}: ${problem}`);
+    if (found.length > 5) out.push(`${file}: … ${found.length - 5} more`);
+  };
+  const dir = join(root, WORK_DIR);
+  const works = existsSync(dir) ? readdirSync(dir).filter((n) => n.endsWith('.json')) : [];
+  for (const name of works) {
+    const file = join(WORK_DIR, name);
+    const { value, error } = readJsonFile(join(root, file));
+    report(file, error ? [`not JSON: ${error}`] : validate(loadSchema('work'), value));
+  }
+  if (existsSync(join(root, PARKED_FILE))) {
+    const { value, error } = readJsonFile(join(root, PARKED_FILE));
+    report(PARKED_FILE, error ? [`not JSON: ${error}`] : validate(loadSchema('parked'), value));
+  }
+  for (const task of readTasks(join(root, tasksDir)))
+    report(join(tasksDir, task.file), validate(loadSchema('task'), task.meta));
+  return out;
 };
 
 export const run = (cfg) => {
@@ -166,6 +205,8 @@ export const run = (cfg) => {
       );
     }
   }
+
+  for (const problem of memoryProblems(cfg.root, cfg.tasksDir)) fails.push(problem);
 
   console.log(`crew: ${cfg.project || '(unnamed project)'} at ${cfg.root}`);
   console.log(`verify: ${cfg.verify || '(unset)'}`);

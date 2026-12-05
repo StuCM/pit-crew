@@ -41,7 +41,7 @@ export const run = (cfg, args) => {
     }
     const claim = {
       session: id,
-      title: `Orchestrator · ${cfg.project}`,
+      title: `Coordinator · ${cfg.project}`,
       claimed: new Date().toISOString(),
     };
     writeFileSync(claimPath(cfg), `${JSON.stringify(claim)}\n`);

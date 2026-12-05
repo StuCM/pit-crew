@@ -3,8 +3,7 @@
 // of itself: the point is to check that nothing unnecessary was done.
 
 import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, realpathSync } from 'node:fs';
 import { git, gitLines } from './git.js';
 import { bookkeeping, declaredFiles, inScope } from './task.js';
 
@@ -25,6 +24,17 @@ export const worktrees = (root) => {
       current.branch = line.slice(7).replace(/^refs\/heads\//, '');
   }
   return out;
+};
+
+/** Is this path the repository's main checkout, rather than one of its worktrees? */
+export const isMainCheckout = (root) => {
+  const main = worktrees(root)[0]?.path;
+  if (!main) return true;
+  try {
+    return realpathSync(main) === realpathSync(root);
+  } catch {
+    return main === root;
+  }
 };
 
 /** A unified diff, split into files and hunks the page can draw. */
@@ -162,17 +172,6 @@ export const commitChanges = (cfg, sha) => {
     files: parseDiff(text.slice(0, MAX_DIFF)),
     truncated: text.length > MAX_DIFF,
   };
-};
-
-/** The two sides of one file, for a side-by-side view in an editor. */
-export const fileSides = (cfg, changes, path) => {
-  const file = changes.files?.find((f) => f.path === path);
-  if (!file) return null;
-  const before = git(['show', `${changes.base}:${file.oldPath ?? path}`], cfg.root) ?? '';
-  const after = changes.worktree
-    ? join(changes.worktree, path)
-    : (git(['show', `${changes.branch}:${path}`], cfg.root) ?? '');
-  return { before, after, afterIsPath: Boolean(changes.worktree) };
 };
 
 const commitInfo = (cfg, sha) => {

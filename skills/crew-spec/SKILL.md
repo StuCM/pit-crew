@@ -5,41 +5,28 @@ description: Route a piece of work before any code changes — straight to a spe
 
 # Routing a piece of work, then specifying it
 
-**Role check first.** If the session context says this chat is a side chat, do
-not spec and do not number a task: send the orchestrator a proposal as the hook
-text describes, and carry on. If it says no orchestrator is set, mention that
-once and suggest making this chat the orchestrator.
+**Role check first.** The session context says which chat this is. The
+**lead** of this work, or the **coordinator** before a lead exists, runs this
+skill. A **side chat** does not spec or number a task: it sends the
+coordinator a proposal, as the hook text describes, and carries on. If no
+coordinator is set, mention it once and suggest one.
 
-You are the orchestrator. You hold the conversation, the project, and the
-reasons. This skill produces the one artifact everything else runs on.
+Three standing rules. The reasons are in crew's `docs/design.md`.
 
-Three standing rules. The first two pull in opposite directions on purpose.
+**You do not implement.** Building is `/crew:crew-run`: its own session, its
+own worktree. The only exception is a change too small for a worktree (a
+typo, a version bump, a one-line revert), and then **say out loud that you
+are stepping outside the loop**.
 
-**You do not implement.** Building means handing the task to its own session
-in its own worktree — `/crew:crew-run`. This is the rule that gets broken
-quietly: you have the context, the change looks small, and writing it is
-faster than specifying it. Then nothing was gated, nothing was reviewed, and
-there is no task to show for the work. The one exception is a change too small
-to deserve a worktree — a typo, a version bump, a one-line revert. Take it
-inline if you like, but **say out loud that you are stepping outside the
-loop**, so it is a decision rather than a drift.
+**You do not start planning unasked.** Everything in step 0 that is not a
+spec is an *offer*: one line, then wait. No answer is a no: write the spec.
 
-**You do not start planning unasked.** Everything in step 0 that is not a spec
-is an *offer*: one line, then wait. A user who wanted a spec in one message
-must not find themselves in a planning session they did not ask for. If they
-do not engage with the offer, they declined it — write the spec.
+**You do not do the digging.** History, the graph and the files a fix touches
+belong to `crew-scout`; a broad question mid-conversation goes to an Explore
+agent. Keep the answer, not the search.
 
-**You do not do the digging.** Searching the history, walking the graph and
-reading the files a fix will touch belong to `crew-scout`, which reads
-everything and returns a page. If you do it yourself, your context fills with
-file dumps, and you stop being the one who keeps track of the whole piece of
-work. The same goes for a broad question mid-conversation: hand it to an
-Explore agent and keep the answer, not the search.
-
-The spec is where the token budget is won or lost. A worker given file names
-and call sites starts writing immediately; a worker given a paragraph spends
-tens of thousands of tokens rediscovering what you already knew.
-**Specificity here is the optimisation, not the ceremony.**
+**Specificity in the spec is the optimisation, not the ceremony**: a worker
+given file names and call sites starts writing at once.
 
 ## 0. What kind of work is this?
 
@@ -92,42 +79,12 @@ One line. Name the thing, say what it would cost, and wait.
 complete answer and does not need justifying. Do not re-offer later in the
 same piece of work.
 
-**If they say yes**, these three take inputs and write files, so you run them
-once the user has agreed to the *plan*, not once per skill — do not ask again
-between each:
-
-- **feature-map** — the usual case: existing code gaining or changing
-  something. Against the real repository, and persist what it proved:
-
-  ```sh
-  python3 ${CLAUDE_PLUGIN_ROOT}/planning/skills/feature-map/scripts/build_feature.py \
-      <map>.json --repo . --write-back -o <out>.html
-  ```
-
-  **Never from recollection.** A framework you know well is where a
-  confidently wrong signature is most likely and hardest to spot. Without
-  `--write-back` the verification lives only in the HTML, so every downstream
-  task blocks as unverified.
-
-- **architecture-map** — when the question is what the pieces are, rather than
-  where they go in a tree that already exists.
-
-- **agent-tasks** — once a map holds, it emits the draft specs, and you are
-  back at the first case above.
-
-These two are conversations with the user, so you **offer and stop**, even
-mid-plan:
-
-- **brainstorm-map** — when nobody can yet say what the thing *is*. Mapping a
-  conversation that never happened is worth nothing.
-- **open-threads** — when a map comes back carrying open questions.
-  `agent-tasks` refuses to emit a task for a part with one, and that refusal
-  is the point of the whole pipeline. Put the questions to the user; do not
-  answer them yourself and do not reach for `--force`.
-
-**The maps are not a second memory.** They are the working surface for this
-piece of work; the graph is the durable record. Read them here, inline what
-matters, and do not teach the worker to query both.
+**If they say yes**, read `planning.md` beside this skill and follow it. In
+short: feature-map against the real repository (never from recollection),
+architecture-map when the question is what the pieces are, agent-tasks once
+a map holds; brainstorm-map and open-threads are conversations, so offer and
+stop. The maps are the working surface for this work; the graph is the
+durable record.
 
 ## 1. Ask what they know
 
@@ -149,33 +106,12 @@ scout, and let its **Open** list carry whatever is still unknown. A second
 round of questions after "go ahead" is the friction this step exists to
 avoid.
 
-**What changed.**
-1. Did something change recently that this work is a consequence of — an
-   upgrade, a migration, a rename, a data type or schema changing shape?
-2. When did it last work, and what happened in between?
-
-**Have we been here before.**
-3. Have you fixed something like this already, here or in another project?
-   Where — a PR, a branch, a commit?
-4. Is there a helper, pattern or convention for this that the fix should use?
-5. Do you think these are symptoms of one cause, or separate problems?
-
-**Where it shows.**
-6. How do you see it fail — which screen, workflow, command or error?
-7. Which part of the code do you suspect, and which are you sure is fine?
-
-**What done means.**
-8. How will you know it is fixed, and where can that be seen — tests, a local
-   run, staging, a person clicking through?
-9. What data or setup does it need to reproduce?
-
-**Limits.**
-10. What must not change — behaviour, a file, a contract other code relies on?
-11. Is anyone else working in this area right now?
-
-Pick by shape. A regression wants 1, 2, 3 and 6. Several fixes want 1, 3 and 5.
-A feature in an existing system wants 4, 7 and 10. Question 8 earns its place
-almost always.
+The bank is in `questions.md` beside this skill, grouped: what changed, have
+we been here before, where it shows, what done means, limits. A regression
+wants "what changed" and "where it shows"; several fixes want "what changed"
+and "one cause or several"; a feature wants the helper to use, the suspect
+code, and what must not change. "How will you know it is fixed" earns its
+place almost always.
 
 Then **play back what you heard in two or three lines** before moving on.
 Checking it back like this is cheap, and it is where "references, not concepts"
@@ -220,30 +156,9 @@ Then **record it** in `.claude/crew/work/<slug>.json`, so the person can
 read it and open the files rather than scrolling back through this
 conversation:
 
-```json
-{
-  "title": "Controlled-list comparisons after the v8 upgrade",
-  "summary": "One or two sentences: what is wrong, and the cause if known.",
-  "stage": "scout",
-  "questions": [
-    { "id": "q-other-callers", "q": "The question, as the scout put it.",
-      "why": "Why the answer changes the spec.",
-      "refs": [{ "path": "coral/functions/notify_smm.py", "line": 45, "name": "post_save" }] }
-  ],
-  "gaps": [{ "id": "n-hub", "text": "Where it stopped short.", "next": "What it would run next." }],
-  "findings": [
-    { "title": "Root cause", "rows": [{ "src": "git", "text": "…", "refs": [{ "path": "…", "line": 1 }] }] }
-  ]
-}
-```
-
-Every question that is about code carries its `refs`. `stage` is one of
-`ask`, `scout`, `spec`, `approve`, `build`, `review`, `close`; move it on as
-the work does.
-
-One file per piece of work, named for it, so several can be in flight in one
-repository without overwriting each other. Every task you write for it gets
-`work: <slug>` in its frontmatter; that is how the pit wall groups them.
+The fields, by example, are in `work-file.md` beside this skill: title,
+summary, stage, questions (each about code with its `refs`), gaps and
+findings.
 
 Read what comes back and keep only what bears on the spec:
 
@@ -289,6 +204,8 @@ Talk it through with the user. Push on:
   `models.critical` only for the code the project brief says must not be wrong.
 - **Which part of the plan?** If there is one, set `part:` — it is how the
   worker and the reviewer reach the same diagram.
+- **Is it a refactor?** Its tests should pass before and after, so set
+  `red: none`; otherwise the gate requires a new test to fail on the base.
 
 Once `files:` is settled, ask whether the work already exists:
 
@@ -309,10 +226,13 @@ see it; finding it at dispatch is a round too late. If it prints nothing, say
 ## 4. Write it
 
 ```sh
-crew spec-template > .claude/tasks/<NNN>-<slug>.md
+crew task new <slug> --work <work slug> --title <what changes, in the user's terms>
 ```
 
-Next free number, three digits. Fill every section. The Definition of done is
+It prints the file it wrote, with the id, slug, branch and work filled in.
+Never choose the number yourself: other chats may be writing specs at the same
+time, and the command is what keeps two of them from taking one id. Fill every
+section. The Definition of done is
 the one that matters most: the reviewer executes it literally, so nothing in it
 may be a matter of taste. Each item must be checkable by someone who was not in
 this conversation.
@@ -327,38 +247,19 @@ Before anyone approves, write the decision the whole piece of work rests on
 into the work file's `brief`. This is what the person actually checks: one
 card instead of every spec.
 
-```json
-"brief": {
-  "shape": "replace",
-  "target": [{ "path": "coral/functions/notify_smm.py", "line": 45, "name": "post_save" }],
-  "direction": "Rewrite post_save to read references; no converter.",
-  "rejected": [{ "option": "Wrap post_save with a concept→reference converter",
-                 "why": "keeps the old shape alive for every other caller" }],
-  "decided": ["concepts became references in the v8 upgrade"],
-  "exploring": ["whether the label lookup belongs in a helper"]
-},
-"order": ["024", "026", "025"]
-```
-
-- **shape** is one of `replace`, `extend`, `wrap`, `reuse`, `new`. Choose it
-  honestly. A plan that adds a helper beside a broken function is `wrap`, even
-  if every step looks like a fix. `wrap` and `extend` are where a person who
-  built the code most often says "no, just replace it", so name the target
-  precisely.
-- **rejected** always has an entry. If no other road was considered, write
-  `"none considered"`. That itself tells the person something.
-- **decided** and **exploring** come from step 1's playback, in their words.
-- **order** is the order to build in, by task id.
+`brief` holds the **shape** (`replace`, `extend`, `wrap`, `reuse`, `new`,
+chosen honestly: a helper beside a broken function is `wrap`), the
+**target**, the **direction**, the **rejected** road (always one, or
+`["none considered"]`), what was **decided** (each with its reason) and what
+is only **exploring**, from step 1's playback; and `order`, the build order.
+Read `work-file.md` for the example before writing it.
 
 Then spawn `crew-challenger` (`crew:crew-challenger` where namespaced) in the
-foreground, with the work file's path, the draft task files, and the person's
-words you relied on, quoted. It returns at most four points and a verdict.
-Record it in the work file:
-
-```json
-"challenge": { "verdict": "QUESTION",
-  "points": [{ "q": "…", "evidence": "…", "if": "…", "answer": null }] }
-```
+foreground, with the work file's path, the draft task files, the person's
+words you relied on, quoted, and the slugs of the other works in flight
+(`crew digest` lists them), so it can check this plan does not contradict
+them. It returns at most four points and a verdict.
+Record it in the work file's `challenge` (`work-file.md`).
 
 Do not argue with a point and do not answer it yourself: each one goes to the
 person. If it changes the plan, change the brief and the tasks, not just the
@@ -425,11 +326,30 @@ built inline.
 - **A question** — answer it briefly, through an Explore agent if it needs
   reading. Then say where you are: "back to task 004, still waiting on your
   answer to question 3."
-- **New work** — write it down as a one-line stub in `.claude/tasks/` with
-  `status: draft`, and carry on with the current spec. It gets its own trip
-  through this skill later.
+- **New work, or a tangent** — park it, and carry on with the current spec:
+
+  ```sh
+  crew park "<it, in the person's words>" --from <slug>
+  ```
+
+  Not a draft task: a tangent is not a task yet, and drafts crowd the board.
+  Say it is parked. It gets its own trip through this skill when the person
+  picks it up (`crew park promote <id>` prints it back).
+- **The person decides something** — record it straight away, in their words:
+
+  ```sh
+  crew work <slug> decide "<the decision>" --why "<their reason>"
+  ```
+
+  Before the brief is written, a decision goes in the playback and then
+  `brief.decided`. After that, everything goes through `decide`. A decision
+  that lives only in this conversation is gone at the next compaction, or
+  buried under the next tangent.
 - **The person changes their mind about this work** — that is not a detour.
-  Go back to step 1 with what changed.
+  Record the new decision with `decide --replaces <d2|b1>`, naming the one it
+  overturns (`crew work <slug>` lists them by id), so the digest stops
+  showing the old one as current. Then go back to step 1 with what changed.
 
 Never pick up the new thing yourself because you happen to have the context.
-That is the drift the first rule exists to stop.
+If it is a piece of work of its own, the coordinator starts it and it gets
+its own lead.

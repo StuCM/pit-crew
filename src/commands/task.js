@@ -2,13 +2,14 @@
 // or a body edit. The pit wall mod writes through here because `$.fs.write`
 // is not atomic and knows nothing of the frontmatter fence.
 
-import { readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
 import { statuses } from '../lib/config.js';
 import { clearField, readTask, readTasks, setField } from '../lib/task.js';
 import { taskView } from '../lib/wall.js';
 import { run as logEvent } from './log.js';
 import { run as renderBoard } from './board.js';
+import { templateText } from './init.js';
 import { mainRoot, openRaised, saveWork } from './work.js';
 import { readWorks } from '../lib/wall.js';
 
@@ -16,7 +17,8 @@ import { readWorks } from '../lib/wall.js';
 // reason, so "blocked" on its own never reaches the person again.
 export const BLOCKERS = ['worker', 'reviewer', 'rounds', 'scope', 'challenger', 'person'];
 
-const USAGE = `usage: crew task <id> set <status|model|env> <value>
+const USAGE = `usage: crew task new <slug> [--work <slug>] [--title <title…>]
+       crew task <id> set <status|model|env> <value>
        crew task <id> approve
        crew task <id> signoff    (from a pending-<env> status)
        crew task <id> sendback   (from blocked)
@@ -94,7 +96,87 @@ export const editBody = (body, change) => {
   return { error: 'expected {"old","new"} or {"section","append"}' };
 };
 
+/** Where ids are reserved: one directory per id, in the main checkout every chat shares. */
+export const IDS_DIR = join('.claude', 'crew', 'ids');
+
+const SLUG = /^[a-z0-9][a-z0-9-]*$/;
+
+const numbers = (names) => names.map((n) => Number(/^(\d{3,})/.exec(n)?.[1] ?? 0));
+
+/**
+ * The next free task id, reserved. Making a directory either succeeds or
+ * fails because it exists, never both, so two chats asking at once get
+ * different ids: the reason this is not left to the model.
+ */
+export const reserveId = (root, tasksDir) => {
+  const dir = join(root, IDS_DIR);
+  mkdirSync(dir, { recursive: true });
+  const taken = [
+    ...numbers(readdirSync(dir)),
+    ...readTasks(join(root, tasksDir)).map((t) => Number(t.id) || 0),
+    // Filed by crew tidy: finished, but their ids stay taken.
+    ...readTasks(join(root, tasksDir, 'done')).map((t) => Number(t.id) || 0),
+  ];
+  for (let n = Math.max(0, ...taken) + 1; ; n++) {
+    const id = String(n).padStart(3, '0');
+    try {
+      mkdirSync(join(dir, id));
+      return id;
+    } catch (err) {
+      if (err.code !== 'EEXIST') throw err;
+    }
+  }
+};
+
+/** The template with its id, slug, branch, work and title filled in. */
+export const fillTemplate = (text, { id, slug, branch, work, title }) =>
+  text
+    .replace(/^id: .*$/m, `id: ${id}`)
+    .replace(/^slug: .*$/m, `slug: ${slug}`)
+    .replace(/^branch: .*$/m, `branch: ${branch}`)
+    .replace(/^part: <.*\n/m, '')
+    .replace(/^work: .*\n/m, work ? `work: ${work}\n` : '')
+    .replace(/^# <.*>$/m, title ? `# ${title}` : (line) => line);
+
+const newTask = (cfg, args) => {
+  const flag = (name) => {
+    const at = args.indexOf(name);
+    return at < 0 ? null : at;
+  };
+  const w = flag('--work');
+  const t = flag('--title');
+  const work = w === null ? null : args[w + 1];
+  const title = t === null ? null : oneLine(args.slice(t + 1).filter((a) => a !== '--work'));
+  const slug = args[0];
+  if (!slug || !SLUG.test(slug) || (w !== null && !SLUG.test(work ?? '')))
+    return refuse(`${USAGE}\n\nslugs are lower-case words joined by hyphens`);
+
+  const root = mainRoot(cfg);
+  const id = reserveId(root, cfg.tasksDir);
+  const name = `${id}-${slug}`;
+  const path = join(root, cfg.tasksDir, `${name}.md`);
+  mkdirSync(join(root, cfg.tasksDir), { recursive: true });
+  writeFileSync(
+    path,
+    fillTemplate(templateText(cfg), {
+      id,
+      slug,
+      branch: `${cfg.branchPrefix}${name}`,
+      work,
+      title,
+    }),
+    { flag: 'wx' },
+  );
+  console.log(relative(cfg.root, path) || path);
+  return 0;
+};
+
 export const run = (cfg, [id, verb, ...rest] = [], input) => {
+  if (id === 'new')
+    return newTask(
+      cfg,
+      [verb, ...rest].filter((a) => a !== undefined),
+    );
   if (!id || !verb) return refuse(USAGE);
   const task = readTasks(join(cfg.root, cfg.tasksDir)).find((t) => t.id === String(id));
   if (!task) return refuse(`no task ${id}`);

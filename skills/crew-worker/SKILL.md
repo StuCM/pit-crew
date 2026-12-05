@@ -141,6 +141,12 @@ stamps the commit it passed on. Commit your work *first*: the gate refuses to
 stamp a dirty tree, because a stamp on uncommitted work certifies a commit that
 does not contain what was proved.
 
+Where the project sets `tests.run`, the gate then runs your new and changed
+test files against the base branch's code, and **at least one must fail
+there**. A test that passes without your change does not test it. If yours
+pass on the base, make one assert what your change does. Never add `red:
+none` to the task yourself: the gate only honours it from the approved spec.
+
 The baseline is **whatever the base branch scores**. Counts climb as tasks add
 steps, so a number written down goes stale the week it is written. Run it on
 the base branch if you need to know, and treat any *drop* as a regression you

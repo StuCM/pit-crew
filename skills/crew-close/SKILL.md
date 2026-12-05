@@ -9,6 +9,11 @@ Only the orchestrator does this. Workers never push and never deploy.
 
 ## 1. Check the status, and the stamp
 
+Read the status from `crew digest` or `crew board --json`, not from the task
+file in this checkout: that copy is the spec as approved. The worker writes
+its status and the gate stamp into its own copy, in its worktree or on its
+branch, and crew reads that one.
+
 - `done` → go to step 2.
 - `pending-<env>` → ask whether it has been checked in that environment. If it
   has not, leave it. Such a task merged as "done" is exactly the failure the
@@ -18,6 +23,9 @@ Only the orchestrator does this. Workers never push and never deploy.
 ```sh
 crew gate --check .claude/tasks/<id>-<slug>.md
 ```
+
+Run it as it is, from this checkout: it reads the worker's stamp and checks
+it against the task's branch.
 
 This is not a formality. It says whether the gate passed on the code that is
 actually on the branch, or whether something landed afterwards that nothing has
@@ -51,33 +59,28 @@ body from `.github/pull_request_template.md` when there is one. Set the task
 file's `branch:` to the new name. The merge, the worktree removal and step 4
 wait until the PR lands.
 
-The task file is never committed on the branch, so the merge does not bring
-it in: the worker's copy lives in the worktree, and the board reads it there.
-Before removing the worktree, copy it over the main checkout's copy
-(`cp <worktree>/<task file> <task file>`) so its status and notes survive. Do
-not commit it.
-
 Otherwise merge locally:
 
 ```sh
 git checkout <baseBranch> && git merge --no-ff <branch>
 <the project's verify command>
-git worktree remove <worktree>
-```
-
-If the task ran in its own chat (a card), archive that chat once the merge
-and `git worktree remove` have succeeded, with the session-archive tool if it
-is available. A card returns a chip
-id, not a session id, so find the chat by the task's `session:` if the worker
-recorded one, else with `list_sessions` by its title `Task <id>: …`. If
-neither finds it, or there is no archive tool, tell the person which chat to
-close.
-
-```sh
-git branch -d <branch>
-crew board
 crew log .claude/tasks/<id>-<slug>.md close
+crew tidy
 ```
+
+`crew tidy` does the clean-up, and only what is safe: it keeps the worker's
+copy of the task file (never committed, so the merge does not bring it in),
+removes the worktree if it is merged and clean, deletes the merged branch,
+marks the work closed when all its tasks are done, and files done tasks under
+`.claude/tasks/done/`, off the board. Anything it would not touch it lists
+under **Left alone**, with why; tell the person.
+
+It ends by naming the finished tasks' chats. If the task ran in its own chat
+(a card), archive it with the session-archive tool if it is available. A card
+returns a chip id, not a session id, so find the chat by the task's `session:`
+if the worker recorded one, else with `list_sessions` by its title
+`Task <id>: …`. If neither finds it, or there is no archive tool, tell the
+person which chat to close.
 
 Verify on the base branch after merging, not just in the worktree — two tasks
 that each passed alone can still fail together. The baseline is whatever the
@@ -85,10 +88,29 @@ base scored before the merge, so a drop means the merge broke something.
 
 ## 4. Record what was learnt — the step that pays for itself
 
-You are the **only** writer to the graph. Workers and reviewers proposed
-triples in the spec's **Graph writes proposed** section; you decide what is
-durable and commit it. Single-writer keeps parallel worktrees from racing, and
-keeps the graph clean enough that recall is worth reading.
+Start with what the work already recorded:
+
+```sh
+crew graph propose <work slug>            # see it
+crew graph propose <work slug> --write    # queue it
+```
+
+It turns the work's decisions (the brief's and every `decide` since, with
+`supersedes` for a replacement) and its rejected roads into entries in the
+memory graph's own context format. `--write` puts them in the graph's context
+directory, where its `distill` applies them as the store's one writer, and
+marks each item so it is never queued twice. A decision with no reason is held
+back, because the graph refuses one: get the reason from the person, record it
+with `crew work <slug> decide … --why … --replaces <ref>`, and propose again.
+
+It also prints each task's **Graph writes proposed**, unqueued. Those are the
+workers' suggestions, and the rest of this step is you deciding which are
+durable and committing them. If it says `closed with no graph writes`, tell
+the person: a piece of work that taught nothing durable is worth noticing.
+
+Workers and reviewers only propose; you decide what is durable and commit it.
+One writer keeps parallel worktrees from racing, and keeps the graph clean
+enough that recall is worth reading.
 
 Use the existing ontology. Do not invent relations — the link tool will list
 the valid ones if you get it wrong, and extending is for when nothing fits.

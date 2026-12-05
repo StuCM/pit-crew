@@ -73,3 +73,23 @@ test('init adds only the task-state ignores .gitignore is missing, once', () => 
     'node_modules/\n.claude/tasks/\n.claude/plans/\n.claude/crew/work/\n.claude/crew/log.jsonl\n',
   );
 });
+
+test('init adds the scope and role hooks once, and keeps them on a re-run', async () => {
+  const { addScopeHook } = await import('../src/commands/init.js');
+  const root = sandbox();
+  const quiet = console.log;
+  console.log = () => {};
+  try {
+    addScopeHook(root);
+    addScopeHook(root);
+  } finally {
+    console.log = quiet;
+  }
+  const settings = JSON.parse(readFileSync(join(root, '.claude', 'settings.json'), 'utf8'));
+  const commands = settings.hooks.PreToolUse.flatMap((e) => e.hooks.map((h) => h.command));
+  assert.deepEqual(commands, [
+    'npx --no-install crew hook scope',
+    'npx --no-install crew hook role',
+  ]);
+  assert.equal(settings.hooks.PreToolUse[1].matcher, 'Bash|Edit|Write|NotebookEdit');
+});

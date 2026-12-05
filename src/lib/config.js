@@ -11,6 +11,8 @@ export const CONFIG_PATH = join('.claude', 'crew.config.json');
 // One person's machine: where their preview lives and how it starts. Never committed.
 export const LOCAL_PATH = join('.claude', 'crew.local.json');
 
+const ROLE_MODES = ['enforce', 'log', 'off'];
+
 export const DEFAULTS = {
   project: null,
   graphProject: null,
@@ -25,6 +27,8 @@ export const DEFAULTS = {
   verify: null,
   quickVerify: null,
   prepare: [],
+  // How the gate runs a task's new tests on the base's code: { run, patterns? }. See lib/red.js.
+  tests: null,
   reviewRounds: 2,
   models: { default: 'sonnet', critical: 'opus' },
   scopes: { fromDir: [], extra: [] },
@@ -43,6 +47,12 @@ export const DEFAULTS = {
   environments: {},
   deploy: null,
   preview: null,
+  // The editor `crew open` starts on a task's worktree, e.g. "zed". Set it in crew.local.json.
+  ide: null,
+  // A piece of work untouched for longer than this is folded into one line of the digest.
+  digest: { recentDays: 30 },
+  // enforce refuses, log only records what would have been refused (would-deny.jsonl), off ignores.
+  roles: { worker: 'enforce', orchestrator: 'log' },
   log: '.claude/crew/log.jsonl',
 };
 
@@ -139,6 +149,10 @@ export const problems = (cfg) => {
     out.push('`comments.warnAddedRatio` is a fraction between 0 and 1');
   }
   if (!(cfg.reviewRounds >= 1)) out.push('`reviewRounds` must be at least 1');
+  if (!(cfg.digest.recentDays >= 1)) out.push('`digest.recentDays` must be at least 1');
+  for (const [role, mode] of Object.entries(cfg.roles ?? {}))
+    if (!ROLE_MODES.includes(mode))
+      out.push(`\`roles.${role}\` is "${mode}", not one of ${ROLE_MODES.join(', ')}`);
 
   for (const [name, env] of Object.entries(cfg.environments)) {
     if (!Array.isArray(env.proves) || !env.proves.length) {
