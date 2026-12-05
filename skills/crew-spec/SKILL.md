@@ -237,6 +237,8 @@ conversation:
 }
 ```
 
+The whole file's shape is `schema/work.schema.json` in the crew package;
+`crew doctor` reports a field it does not know, so write the names as shown.
 Every question that is about code carries its `refs`. `stage` is one of
 `ask`, `scout`, `spec`, `approve`, `build`, `review`, `close`; move it on as
 the work does.
@@ -334,7 +336,7 @@ card instead of every spec.
   "direction": "Rewrite post_save to read references; no converter.",
   "rejected": [{ "option": "Wrap post_save with a concept→reference converter",
                  "why": "keeps the old shape alive for every other caller" }],
-  "decided": ["concepts became references in the v8 upgrade"],
+  "decided": [{ "text": "concepts became references", "why": "the v8 upgrade" }],
   "exploring": ["whether the label lookup belongs in a helper"]
 },
 "order": ["024", "026", "025"]
@@ -348,6 +350,8 @@ card instead of every spec.
 - **rejected** always has an entry. If no other road was considered, write
   `"none considered"`. That itself tells the person something.
 - **decided** and **exploring** come from step 1's playback, in their words.
+  Each decided line keeps its reason when they gave one: it is what the
+  memory graph records as the decision's rationale.
 - **order** is the order to build in, by task id.
 
 Then spawn `crew-challenger` (`crew:crew-challenger` where namespaced) in the

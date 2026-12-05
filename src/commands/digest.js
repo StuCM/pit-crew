@@ -251,7 +251,9 @@ export const workText = (cfg, work) => {
           ? [
               '',
               'Decided',
-              ...current.brief.map((d) => `  ${d.text}   (from the brief)`),
+              ...current.brief.map(
+                (d) => `  ${d.text}${d.why ? ` — ${d.why}` : ''}   (from the brief)`,
+              ),
               ...current.decisions.map(decisionLine),
               ...(current.replaced
                 ? [

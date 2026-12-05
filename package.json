@@ -27,7 +27,8 @@
   },
   "exports": {
     ".": "./src/lib/index.js",
-    "./schema": "./schema/crew.config.schema.json"
+    "./schema": "./schema/crew.config.schema.json",
+    "./schema/*": "./schema/*.schema.json"
   },
   "files": [
     "bin",

@@ -1,0 +1,28 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://raw.githubusercontent.com/StuCM/pit-crew/main/schema/task.schema.json",
+  "title": "Task file frontmatter",
+  "description": "The `---` block of .claude/tasks/NNN-slug.md, as crew reads it: every value a string, `files` a list. Status names come from the config, so `crew doctor` checks them there.",
+  "type": "object",
+  "required": ["id", "slug", "status", "files"],
+  "additionalProperties": false,
+  "properties": {
+    "id": { "type": "string", "pattern": "^\\d{3}$" },
+    "slug": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
+    "status": { "type": "string", "minLength": 1 },
+    "branch": { "type": "string" },
+    "model": { "type": "string" },
+    "env": { "type": "string" },
+    "rounds": { "type": "string", "pattern": "^\\d+$" },
+    "part": { "type": "string", "description": "The part of the plan maps this builds." },
+    "work": { "type": "string", "description": "The work file it belongs to: .claude/crew/work/<work>.json." },
+    "files": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "The scope: the hook refuses a write outside it." },
+    "blocked": { "type": "string" },
+    "blocked-by": { "type": "string" },
+    "url": { "type": "string" },
+    "session": { "type": "string" },
+    "gate": { "enum": ["pass"] },
+    "gateSha": { "type": "string", "pattern": "^[0-9a-f]{7,40}$" },
+    "gateAt": { "type": "string" }
+  }
+}

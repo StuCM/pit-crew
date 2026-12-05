@@ -55,7 +55,17 @@ export const lastActive = (work) => {
   return work.updated ? new Date(work.updated).toISOString().slice(0, 10) : null;
 };
 
-// The brief's decided lines are b1, b2…; decisions recorded later are d1, d2….
+/**
+ * The brief's decided lines, b1, b2…, each as `{ ref, text, why? }`. A line
+ * is an object with its reason, or a bare string in files written before it
+ * had one (schema/work.schema.json).
+ */
+export const briefDecided = (work) =>
+  list(work.brief?.decided).map((d, i) =>
+    Object.assign({ ref: `b${i + 1}` }, typeof d === 'string' ? { text: d } : d),
+  );
+
+// Decisions recorded after the brief are d1, d2….
 const decisionRefs = (work) =>
   list(work.decisions).map((d, i) => Object.assign({ ref: d.id ?? `d${i + 1}` }, d));
 
@@ -68,9 +78,7 @@ export const currentDecisions = (work) => {
   const decisions = decisionRefs(work);
   const replaced = new Set(decisions.map((d) => d.replaces).filter(Boolean));
   return {
-    brief: list(work.brief?.decided)
-      .map((text, i) => ({ ref: `b${i + 1}`, text }))
-      .filter((d) => !replaced.has(d.ref)),
+    brief: briefDecided(work).filter((d) => !replaced.has(d.ref)),
     decisions: decisions.filter((d) => !replaced.has(d.ref)),
     replaced: replaced.size,
   };
@@ -101,7 +109,7 @@ export const groupView = (work) => ({
   summary: work.summary ?? null,
   target: list(work.brief?.target),
   rejected: list(work.brief?.rejected),
-  decided: list(work.brief?.decided),
+  decided: briefDecided(work).map((d) => (d.why ? `${d.text} — ${d.why}` : d.text)),
   decisions: list(work.decisions),
   exploring: list(work.brief?.exploring),
   challenge: work.challenge ?? null,
@@ -171,7 +179,7 @@ export const card = (cfg, work, tasks) => {
   const gone = (ref) => (replacedBy(ref) ? `   (replaced by ${replacedBy(ref)})` : '');
   rows(
     'from you',
-    list(brief.decided).map((d, i) => `b${i + 1}. ${d}${gone(`b${i + 1}`)}`),
+    briefDecided(work).map((d) => `${d.ref}. ${d.text}${d.why ? ` — ${d.why}` : ''}${gone(d.ref)}`),
   );
   rows(
     'decided',
@@ -264,10 +272,7 @@ const decide = (cfg, work, args) => {
     console.error(USAGE);
     return 2;
   }
-  const refs = [
-    ...list(work.brief?.decided).map((_, i) => `b${i + 1}`),
-    ...decisionRefs(work).map((d) => d.ref),
-  ];
+  const refs = [...briefDecided(work).map((d) => d.ref), ...decisionRefs(work).map((d) => d.ref)];
   if (replaces && !refs.includes(replaces)) {
     console.error(
       `work: ${work.slug} has no decision ${replaces} (crew work ${work.slug} lists them)`,
