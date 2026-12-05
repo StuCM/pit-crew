@@ -34,6 +34,11 @@ still compare against a retired option id.
   Claude login. Cases that let the agent run `git` need Claude Code's sandbox
   (`bubblewrap` and `socat` on Linux).
 
+The scout, challenger and reviewer have no shell: they read git history, the
+memory graph and the work through crew's MCP server (`src/mcp/`). `plugin
+eval` starts a plugin's real MCP server only with `--mocks off`, which the
+`eval` script passes, and each case lists the tools under `allowed_tools`.
+
 ### The credential
 
 CI runs on your Claude subscription: run `claude setup-token` on your machine

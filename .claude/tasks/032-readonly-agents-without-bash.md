@@ -1,7 +1,7 @@
 ---
 id: 032
 slug: readonly-agents-without-bash
-status: draft
+status: done
 branch: crew/032-readonly-agents-without-bash
 model: sonnet
 env: laptop
@@ -77,5 +77,27 @@ None gathered.
 ## Scout requests
 
 ## Review rounds
+
+Built in the orchestrator session under the person's pre-approval; no worker or
+reviewer (crew is not configured in its own repository).
+
+- Tools: git_log, git_show, git_diff_base (takes the task's `branch`, because a
+  reviewer is not always inside the worktree; found by the eval below),
+  graph_chain, graph_files, graph_traps, graph_decisions, graph_tree,
+  crew_plan, crew_work, run_prepare, run_verify. Not built: crew_preflight;
+  run_verify replaces what the reviewer used it for.
+- `plugin eval` starts a plugin's real MCP server only with `--mocks off`, so
+  the eval script passes it. Without it every agent would have had no tools in
+  CI. The cases' allowed_tools list the MCP tools (evals/*, outside files:).
+- Eval, 1 run per case, no baseline, threshold 0.8, on this container's
+  login: challenger 100%, both reviewer cases 100%, spec-one-scout 100%,
+  scout 71%. The scout case was then run before and after this change:
+  before 2/2 at 100%, but its Bash calls were refused in the eval sandbox, so
+  it never read git history; after, it reads history through the tools and
+  every content grader passes, while the brief-format judge fails about half
+  the runs (3 runs after tightening the prompt twice: 100%, 71%, 71%; mean
+  81%, above the threshold). Open: whether that judge is reading the
+  orchestrator's relay of the brief rather than the scout's own output.
+- Also touched outside files:, for the docs: evals/README.md.
 
 ## Graph writes proposed
