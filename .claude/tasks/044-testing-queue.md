@@ -48,11 +48,11 @@ What is missing:
 - What to check. The Definition of done items only a person can prove are not
   shown at the switch, and there is no pass or fail to record.
 - Opening the code. No `crew open <id>` for the task's worktree in the IDE
-  (an `ide` command in crew.local.json, `zed` for this person: `zed <worktree>`
-  opens it, `zed <file>:<line>` opens a file at a line); the worktree can be
-  opened as it is, so the branch need not be released. Stepping commit by
-  commit stays in the pit wall's review pane, which can open the file at the
-  line in the IDE.
+  (an `ide` command in crew.local.json, `zed` for this person: `zed <worktree>`).
+  Zed steps through the commits itself, so opening the worktree on the
+  task's branch is enough. A finished worker leaves its worktree detached
+  (`git switch --detach`), so `crew open` switches that worktree back to the
+  task's branch first, unless another worktree holds it.
 - The wrong-branch trap. Nothing warns when your own checkout is sitting on a
   crew task branch.
 
