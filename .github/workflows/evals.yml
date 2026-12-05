@@ -1,8 +1,13 @@
 name: Skill evals
 
 # The eval suite runs Claude against the plugin's skills and agents. It runs on
-# every pull request that changes a prompt, one run per case to keep the cost
-# near $2, and by hand with more runs before a release.
+# every pull request that changes a prompt, once per case and without the
+# no-crew baseline to keep usage down, and by hand with more runs and the
+# baseline before a release.
+#
+# It runs on a Claude subscription through CLAUDE_CODE_OAUTH_TOKEN (made with
+# `claude setup-token`; runs count against the plan's usage limits), or on an
+# API key through ANTHROPIC_API_KEY if that is set instead.
 on:
   pull_request:
     paths:
@@ -38,15 +43,17 @@ jobs:
       # A pull request has no inputs, so it takes the cheap defaults.
       RUNS: ${{ inputs.runs || '1' }}
       THRESHOLD: ${{ inputs.threshold || '0.8' }}
+      # The baseline without crew doubles the runs; a pull request only needs the score.
+      ABLATION: ${{ github.event_name == 'pull_request' && 'none' || 'with-without' }}
       # Pull requests from forks get no secrets; the job then skips, not fails.
-      HAS_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' }}
+      HAS_KEY: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' || secrets.ANTHROPIC_API_KEY != '' }}
     steps:
-      - name: No API key
+      - name: No credential
         if: env.HAS_KEY != 'true'
         run: |
           echo "## Skill evals" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "Skipped: no ANTHROPIC_API_KEY secret here (a fork, or none configured)." >> "$GITHUB_STEP_SUMMARY"
+          echo "Skipped: no CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY secret here (a fork, or none configured)." >> "$GITHUB_STEP_SUMMARY"
 
       - if: env.HAS_KEY == 'true'
         uses: actions/checkout@v4
@@ -72,9 +79,13 @@ jobs:
       - name: Run the suite
         if: env.HAS_KEY == 'true'
         env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
-          npm run eval -- --runs "$RUNS" --threshold "$THRESHOLD" \
+          # An unset secret arrives as an empty variable; leave only the one that is set.
+          [ -n "$ANTHROPIC_API_KEY" ] || unset ANTHROPIC_API_KEY
+          [ -n "$CLAUDE_CODE_OAUTH_TOKEN" ] || unset CLAUDE_CODE_OAUTH_TOKEN
+          npm run eval -- --runs "$RUNS" --threshold "$THRESHOLD" --ablation "$ABLATION" \
             --json evals/results/ci.json --max-cost-usd 15
 
       - name: Summary

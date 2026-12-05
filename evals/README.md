@@ -25,26 +25,35 @@ still compare against a retired option id.
 
 - **On a pull request** that changes `skills/`, `agents/`, `hooks/`, `evals/`,
   `planning/skills/`, a `src/commands/hook-*.js` file, or this workflow. One
-  run per case, threshold 0.8. A case below the threshold fails the check.
+  run per case, threshold 0.8, no baseline run without crew. A case below the
+  threshold fails the check.
 - **By hand**, from the **Skill evals** workflow in GitHub Actions, with the
-  runs and threshold you choose. Use three runs before a release: one run per
-  case can pass or fail on chance.
+  runs and threshold you choose, and the baseline. Use three runs before a
+  release: one run per case can pass or fail on chance.
 - **Locally**: `npm run eval -- --runs 3 --threshold 0.8`. It runs on your
   Claude login. Cases that let the agent run `git` need Claude Code's sandbox
   (`bubblewrap` and `socat` on Linux).
 
-A pull request from a fork has no `ANTHROPIC_API_KEY`, so the job skips and
-says so rather than failing.
+### The credential
+
+CI runs on your Claude subscription: run `claude setup-token` on your machine
+and save the token as the repository secret `CLAUDE_CODE_OAUTH_TOKEN`
+(Settings → Secrets and variables → Actions). Its runs count against your
+plan's usage limits like any other session. An `ANTHROPIC_API_KEY` secret
+works instead, billed to the API.
+
+With neither secret (no token saved yet, or a pull request from a fork) the
+job skips and says so rather than failing.
 
 ## Reading a run
 
-The run's summary has one row per case: its score, and, where the suite runs
-a baseline without crew installed, the score without it and the difference.
+The run's summary has one row per case: its score, and, on a run with the
+baseline (by hand), the score without crew installed and the difference.
 A small difference means the case does not depend on crew, so it says little
 about a prompt change. The full result, with every grader's verdict, is in the
 `eval-results` artifact.
 
-One run of the suite costs roughly $1–2. Every run is capped at $15.
+One run of the suite with the baseline costs roughly $1–2 of API usage, about half that without it. On a subscription that is usage, not money. Every run is capped at $15.
 
 ## Adding a case
 
