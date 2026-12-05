@@ -41,6 +41,7 @@ const USAGE = `crew — a task loop for agents
   crew park <text>          park a tangent without making it a task (list, drop, promote)
   crew digest [slug]        where things stand: waiting on you, in flight, decided, parked
   crew front --json|--html <file>   the front door: what needs you, with an action on each
+  crew ask "<question>"     ask the project: crew's state, then the graph, then a read-only agent
   crew open <id>            the task's worktree, on its branch, in your editor (ide)
   crew tidy [--dry-run]     remove merged worktrees and branches, close finished work, file done tasks
   crew changes <id|slug>    what a task or group changed, from git (--commit, --file, --grep)
@@ -77,6 +78,7 @@ const COMMANDS = {
   park: () => import('./commands/park.js'),
   digest: () => import('./commands/digest.js'),
   front: () => import('./commands/front.js'),
+  ask: () => import('./commands/ask.js'),
   tidy: () => import('./commands/tidy.js'),
   open: () => import('./commands/open.js'),
   changes: () => import('./commands/changes.js'),

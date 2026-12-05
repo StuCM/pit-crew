@@ -230,6 +230,7 @@ offered a plan.
 | `crew-scout` | the orchestrator | a read-only agent that finds prior fixes, helpers, call sites and graph chains before a spec is written |
 | `crew-challenger` | the orchestrator | a read-only agent that questions a piece of work's approach before you approve it: building around code that should be replaced, the wrong shape, or something you only floated taken as decided |
 | `crew-reviewer` | the task session | a read-only agent, spawned by the worker after the gate passes |
+| `crew-answerer` | `crew ask` | a read-only agent for questions crew's state and the graph's planner cannot answer exactly, given what they found as evidence |
 
 The two skills you never call yourself are the point of the design: the worker
 owns its loop from handover to verdict, and the reviewer is spawned by the
