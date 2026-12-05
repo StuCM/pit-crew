@@ -10,13 +10,48 @@ work: crew-restructure
 files:
 ---
 
-# A queue of work for the person to test, with the preview held while they do
+# Test any feature in one running app, without touching your own checkout
 
 ## Goal
-A task that needs a person to click through ends at a 'ready to test' status, not done. The pit wall and `crew test` list them, each with what to check (the Definition of done items only a person can prove), a button that points the preview at it, whether its build has finished, and pass or fail with a note written back to the task. While the person is testing, the preview is held: nothing switches it until they finish or release it.
+You never switch your own checkout to test or read someone else's work. "Test
+it" (a pit wall button, or asking in chat) points the one running copy of the
+app at that feature, rebuilds only what the change needs, and lists what to
+check; pass or fail goes back to the task. "Open it" opens that task's
+worktree in your IDE, so you can step through its commits. Nothing starts a
+second copy of the app.
 
 ## Background
-"Branches jump around and builds are running but I need to go in and test UI sometimes." crew preview already points one running copy of the app at a task, a group or the base, and refuses to switch while it has edits. Missing: a status for 'needs a person', a list of what is waiting to be tested, a hold, and build progress. Ask first which of these goes wrong most.
+"I'm working on one branch, then switching to another feature, need to test
+it, then go back to the other: I'm on the wrong branch." "I don't want to start
+new instances for each branch as this slows the machine." "Might need to save
+a prompt to explain how each project runs."
+
+What exists: `crew preview <id> | group <slug> | main` points one detached
+worktree at a task, a group merged over the base, or the base; `overlay` lays
+untracked set-up files and a patch over every switch; `afterSwitch` runs a
+rebuild only when matching files changed; it refuses to switch while the
+preview has edits; Keep folds edits made there into the task's commits. The
+pit wall has preview buttons on tasks and groups.
+
+What is missing:
+- Set-up. `preview` lives in `.claude/crew.local.json`, written by hand;
+  crew-setup never asks about it, so a project has no preview until someone
+  knows to write one. The knowledge of how a project runs belongs in that
+  config (start, overlay, afterSwitch, a URL to check it is up), with a few
+  lines of notes in project.md for what cannot be scripted, rather than in a
+  prompt.
+- Chat. No skill mentions the preview, so "let me test 034" in chat does not
+  use it.
+- The server. crew prints the start command and expects it to be left
+  running; nothing says whether it is up, or when a rebuild after a switch has
+  finished.
+- What to check. The Definition of done items only a person can prove are not
+  shown at the switch, and there is no pass or fail to record.
+- Opening the code. No `crew open <id>` for the task's worktree in the IDE
+  (an `ide` command in crew.local.json); the worktree can be opened as it is,
+  so the branch need not be released.
+- The wrong-branch trap. Nothing warns when your own checkout is sitting on a
+  crew task branch.
 
 Stub: to be specified through /crew:crew-spec once the tasks before it in the
 work's order have landed.
