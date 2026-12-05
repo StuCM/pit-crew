@@ -204,7 +204,8 @@
       "the pit wall should show how the project is flowing, not a crowd of tasks",
       "one chat per feature is fine",
       "approvals happen in chat, not through the approve buttons",
-      "chat stays, but stops being the centre: the pit wall becomes where work starts, is organised and is checked"
+      "chat stays, but stops being the centre: the pit wall becomes where work starts, is organised and is checked",
+      "every view works in the terminal as well as the mod: the CLI makes the JSON, the mod and the terminal render it"
     ],
     "exploring": [
       "which orchestrator mistakes to enforce (q-orchestrator-mistakes)",
@@ -221,7 +222,9 @@
     "035",
     "036",
     "040",
+    "044",
     "041",
+    "043",
     "037",
     "038",
     "039",

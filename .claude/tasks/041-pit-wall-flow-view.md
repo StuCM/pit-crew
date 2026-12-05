@@ -37,6 +37,10 @@ prompt in its own, read its session's context usage with a breakdown
 opens or focuses another chat in the app; spawning one is the model's job
 (dispatch cards, session tools).
 
+Works in the terminal as well as the mod: each view is a crew command with --json
+first, and the mod draws that JSON. Mod panes also draw on the terminal
+surface.
+
 Rules for the design: every interaction on the wall is answering a structured
 question, ordering or deciding, or opening a chat anchored to an object. No
 free-form composing on the wall: that is what chat is for.
