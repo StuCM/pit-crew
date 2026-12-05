@@ -39,7 +39,8 @@ const counts = (tasks, known) => {
   return out;
 };
 
-const openPoints = (work) =>
+/** Challenge points the person has not answered. */
+export const openPoints = (work) =>
   list(work.challenge?.points)
     .map((p, i) => ({ ref: `c${i + 1}`, text: p.q, answer: p.answer }))
     .filter((p) => !p.answer);

@@ -50,3 +50,20 @@ output, used for a few days, before the mod is rebuilt. If the person still
 starts in chat, find out why before building.
 
 Depends on 034 (decisions, parked, digest) and 040 (tidy).
+
+## Built so far: the prototype
+
+`crew front --json` is the data and `crew front --html <file>` the page
+(`src/commands/front.js`), built on `digestData` so the terminal, the page and
+a later mod read the same thing. Sections: needs you, in flight (each work
+with what stands, replaced count, open questions, exploring, parked from it,
+tasks), parked, lately (two weeks of the log, decisions and parking), and the
+tidy count. Since your last look is marked from localStorage.
+
+No free-form composing: every button copies a crew command (answer c1/r1,
+open, preview, promote, drop, tidy, digest) or a "talk about this" prompt for
+the work's chat. Answers are shell-quoted.
+
+Still open, and the person's call: use the page for a few days. If they still
+start in chat, find out why before the mod is rebuilt. Status stays draft
+until then.
