@@ -47,7 +47,7 @@ test('claim, refused second claim, force, show, release', () => {
   assert.equal(readClaim(cfg).session, 'a');
   assert.equal(run(cfg, ['claim', 'b', '--force']), 0);
   assert.equal(readClaim(cfg).session, 'b');
-  assert.equal(readClaim(cfg).title, 'Orchestrator · Test');
+  assert.equal(readClaim(cfg).title, 'Coordinator · Test');
   run(cfg, ['release']);
   assert.equal(readClaim(cfg), null);
 });

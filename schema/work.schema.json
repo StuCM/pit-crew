@@ -1,0 +1,240 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://raw.githubusercontent.com/StuCM/pit-crew/main/schema/work.schema.json",
+  "title": ".claude/crew/work/<slug>.json",
+  "description": "One piece of work: what the scout found, the brief the person approves, the challenge, and every decision since. The file name is the slug; tasks join it with `work: <slug>`. In the memory graph a work is a Task, partOf the Project.",
+  "type": "object",
+  "required": ["title"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "title": { "type": "string", "minLength": 1, "description": "graph: Task.name" },
+    "summary": { "type": "string", "description": "What is wrong or wanted, and the cause if known. graph: Task.description" },
+    "stage": {
+      "enum": ["ask", "scout", "spec", "approve", "build", "review", "close", "closed"],
+      "description": "Moved on as the work moves. `closed` takes it out of the digest."
+    },
+    "touched": { "$ref": "#/definitions/date", "description": "Written by every save: when the work last moved." },
+    "lead": {
+      "type": "object",
+      "required": ["session", "at"],
+      "additionalProperties": false,
+      "description": "The chat that leads this work: `crew work <slug> lead <session-id>`. Not written to the graph.",
+      "properties": {
+        "session": { "type": "string", "minLength": 1 },
+        "at": { "$ref": "#/definitions/date" },
+        "title": { "type": "string" }
+      }
+    },
+    "questions": {
+      "type": "array",
+      "description": "What the scout could not settle, for the person. Not written to the graph: an answer that changes the plan becomes a decision.",
+      "items": {
+        "type": "object",
+        "required": ["id", "q"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string" },
+          "q": { "type": "string" },
+          "why": { "type": "string" },
+          "refs": { "type": "array", "items": { "$ref": "#/definitions/ref" } },
+          "answer": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "gaps": {
+      "type": "array",
+      "description": "Where the scout stopped short, and what it would run next.",
+      "items": {
+        "type": "object",
+        "required": ["id", "text"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string" },
+          "text": { "type": "string" },
+          "next": { "type": "string" }
+        }
+      }
+    },
+    "findings": {
+      "type": "array",
+      "description": "The scout's page, by heading. Every row says where it came from.",
+      "items": {
+        "type": "object",
+        "required": ["title", "rows"],
+        "additionalProperties": false,
+        "properties": {
+          "title": { "type": "string" },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["src", "text"],
+              "additionalProperties": false,
+              "properties": {
+                "src": { "type": "string", "description": "code, git, graph, docs, person, or unverified" },
+                "text": { "type": "string" },
+                "refs": { "type": "array", "items": { "$ref": "#/definitions/ref" } }
+              }
+            }
+          }
+        }
+      }
+    },
+    "brief": {
+      "type": "object",
+      "description": "The decision the whole work rests on: one card the person approves instead of every spec.",
+      "additionalProperties": false,
+      "properties": {
+        "shape": { "enum": ["replace", "extend", "wrap", "reuse", "new"] },
+        "target": {
+          "type": "array",
+          "description": "What is being replaced, extended, wrapped or reused.",
+          "items": { "anyOf": [{ "$ref": "#/definitions/ref" }, { "type": "string" }] }
+        },
+        "direction": { "type": "string" },
+        "rejected": {
+          "type": "array",
+          "description": "The roads not taken. graph: each a Pattern (\"Ruled out: …\"), so the next plan meets it.",
+          "items": {
+            "anyOf": [
+              { "type": "string" },
+              {
+                "type": "object",
+                "required": ["option", "why"],
+                "additionalProperties": false,
+                "properties": {
+                  "option": { "type": "string" },
+                  "why": { "type": "string" },
+                  "graph": { "$ref": "#/definitions/graphId" }
+                }
+              }
+            ]
+          }
+        },
+        "decided": {
+          "type": "array",
+          "description": "What the person had already decided, in their words: b1, b2… A bare string is the older form and is still read.",
+          "items": {
+            "anyOf": [{ "type": "string" }, { "$ref": "#/definitions/briefDecision" }]
+          }
+        },
+        "exploring": {
+          "type": "array",
+          "description": "Said, not decided. Never written to the graph.",
+          "items": { "type": "string" }
+        },
+        "approved": { "$ref": "#/definitions/date" }
+      }
+    },
+    "challenge": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["skipped"],
+          "additionalProperties": false,
+          "properties": { "skipped": { "type": "string", "minLength": 1 } }
+        },
+        {
+          "type": "object",
+          "required": ["verdict"],
+          "additionalProperties": false,
+          "properties": {
+            "verdict": { "enum": ["HOLDS", "QUESTION"] },
+            "points": {
+              "type": "array",
+              "description": "c1, c2…. An answer that changes the plan is also recorded as a decision.",
+              "items": {
+                "type": "object",
+                "required": ["q"],
+                "additionalProperties": false,
+                "properties": {
+                  "q": { "type": "string" },
+                  "evidence": { "type": "string" },
+                  "if": { "type": "string" },
+                  "answer": { "type": ["string", "null"] }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "order": {
+      "type": "array",
+      "description": "Task ids, in the order to build them.",
+      "items": { "$ref": "#/definitions/taskId" }
+    },
+    "pilot": { "$ref": "#/definitions/taskId", "description": "Built and checked first; the rest wait for it." },
+    "raised": {
+      "type": "array",
+      "description": "Questions raised during the build (r1, r2…), holding the tasks they affect until answered.",
+      "items": {
+        "type": "object",
+        "required": ["task", "q"],
+        "additionalProperties": false,
+        "properties": {
+          "task": { "$ref": "#/definitions/taskId" },
+          "from": { "type": "string" },
+          "q": { "type": "string" },
+          "evidence": { "type": ["string", "null"] },
+          "affects": { "type": "array", "items": { "$ref": "#/definitions/taskId" } },
+          "answer": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "decisions": {
+      "type": "array",
+      "description": "Decisions made after the brief, as they were made: `crew work <slug> decide`. Never edited or removed: a change of mind is a new one that replaces it.",
+      "items": { "$ref": "#/definitions/decision" }
+    }
+  },
+  "definitions": {
+    "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+    "taskId": { "type": ["string", "integer"], "pattern": "^\\d{1,4}$" },
+    "graphId": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The context file `crew graph propose --write` queued it in for the memory graph, so it is queued once."
+    },
+    "ref": {
+      "type": "object",
+      "required": ["path"],
+      "additionalProperties": false,
+      "properties": {
+        "path": { "type": "string", "minLength": 1 },
+        "line": { "type": "integer", "minimum": 1 },
+        "name": { "type": "string" }
+      }
+    },
+    "briefDecision": {
+      "type": "object",
+      "required": ["text"],
+      "additionalProperties": false,
+      "description": "graph: a Decision dated by brief.approved, that affects this work's Task.",
+      "properties": {
+        "text": { "type": "string", "minLength": 1, "description": "graph: Decision.description, and its name cut to a line" },
+        "why": { "type": "string", "description": "graph: Decision.rationale" },
+        "graph": { "$ref": "#/definitions/graphId" }
+      }
+    },
+    "decision": {
+      "type": "object",
+      "required": ["id", "at", "text"],
+      "additionalProperties": false,
+      "description": "graph: a Decision that affects this work's Task; its key is <slug>#<id>.",
+      "properties": {
+        "id": { "type": "string", "pattern": "^d\\d+$" },
+        "at": { "$ref": "#/definitions/date", "description": "graph: Decision.date" },
+        "text": { "type": "string", "minLength": 1, "description": "graph: Decision.description, and its name cut to a line" },
+        "why": { "type": "string", "description": "graph: Decision.rationale" },
+        "replaces": {
+          "type": "string",
+          "pattern": "^[bd]\\d+$",
+          "description": "A brief line (b1) or an earlier decision (d1). graph: supersedes; the replaced node stays, since it was true until now."
+        },
+        "graph": { "$ref": "#/definitions/graphId" }
+      }
+    }
+  }
+}

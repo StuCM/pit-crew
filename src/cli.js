@@ -20,7 +20,8 @@ const USAGE = `crew — a task loop for agents
   crew spec-template        print the task template, for a new spec
   crew graph <what>         read the memory graph: prime, prefs, traps,
                             decisions, files <path...>, find <text>,
-                            chain <text>
+                            chain <text>; propose <work> [--write] queues
+                            the work's decisions for the graph
   crew collisions <task>    unmerged branches already touching its files:
   crew preflight [env]      what this machine can and cannot prove
   crew plan [task|part]     the plan map slice bearing on a task
@@ -32,9 +33,17 @@ const USAGE = `crew — a task loop for agents
   crew review <task>        open a review round, refusing one past the limit
   crew board                render BOARD.md from the task files (--json: print them instead)
   crew log <task> <event>   append one line to the cost log
+  crew task new <slug>      write the next task file, with an id no other chat can take
   crew task <id> <change>   set status|model|env, approve, or edit (JSON on stdin)
   crew work [slug]          a piece of work's decision card and tasks
   crew work <slug> approve  approve the card and every draft task in it
+  crew work <slug> decide   record a decision the person made, when they make it
+  crew park <text>          park a tangent without making it a task (list, drop, promote)
+  crew digest [slug]        where things stand: waiting on you, in flight, decided, parked
+  crew front --json|--html <file>   the front door: what needs you, with an action on each
+  crew ask "<question>"     ask the project: crew's state, then the graph, then a read-only agent
+  crew open <id>            the task's worktree, on its branch, in your editor (ide)
+  crew tidy [--dry-run]     remove merged worktrees and branches, close finished work, file done tasks
   crew changes <id|slug>    what a task or group changed, from git (--commit, --file, --grep)
   crew suggest <id> <path> <line|-> <note>   a change for crew fix to fold into its commit
   crew preview <id|group <slug>|main>   the one running preview shows this (init, status, keep, drop)
@@ -42,8 +51,9 @@ const USAGE = `crew — a task loop for agents
 
   crew commit-msg <file>    the commit convention (git hook)
   crew pre-commit           staged-file format and lint (git hook)
-  crew orchestrator <cmd>   claim <session-id> [--force], show, release: this repo's orchestrator chat
+  crew coordinator <cmd>    claim <session-id> [--force], show, release: this repo's coordinator chat (alias: orchestrator)
   crew hook scope           PreToolUse: refuse a write outside files:
+  crew hook role            PreToolUse: hold each role to its rules (roles in config)
   crew hook session         SessionStart: route work through crew-spec
 `;
 
@@ -65,21 +75,30 @@ const COMMANDS = {
   plan: () => import('./commands/plan.js'),
   fix: () => import('./commands/fix.js'),
   work: () => import('./commands/work.js'),
+  park: () => import('./commands/park.js'),
+  digest: () => import('./commands/digest.js'),
+  front: () => import('./commands/front.js'),
+  ask: () => import('./commands/ask.js'),
+  tidy: () => import('./commands/tidy.js'),
+  open: () => import('./commands/open.js'),
   changes: () => import('./commands/changes.js'),
   preview: () => import('./commands/preview.js'),
   suggest: () => import('./commands/changes.js').then((m) => ({ run: m.suggest })),
   orchestrator: () => import('./commands/orchestrator.js'),
+  coordinator: () => import('./commands/orchestrator.js'),
   init: () => import('./commands/init.js'),
   'spec-template': () => import('./commands/init.js').then((m) => ({ run: m.template })),
 };
 
-// The session_id Claude Code puts on the hook's stdin; null if there is none.
-const sessionId = () => {
+// What Claude Code puts on the hook's stdin: the session's id, and why it
+// started (startup, resume, clear or compact). Nulls if there is nothing.
+const sessionPayload = () => {
   try {
-    if (process.stdin.isTTY) return null;
-    return JSON.parse(readFileSync(0, 'utf8')).session_id ?? null;
+    if (process.stdin.isTTY) return { id: null, source: null };
+    const payload = JSON.parse(readFileSync(0, 'utf8'));
+    return { id: payload.session_id ?? null, source: payload.source ?? null };
   } catch {
-    return null;
+    return { id: null, source: null };
   }
 };
 
@@ -105,19 +124,22 @@ const main = async (argv) => {
       const root = repoRoot();
       if (!root || !existsSync(join(root, CONFIG_PATH))) return 0;
       const { run } = await import('./commands/hook-session.js');
-      return run(loadConfig(root), args, sessionId());
+      const { id, source } = sessionPayload();
+      return run(loadConfig(root), args, id, source);
     } catch {
       return 0;
     }
   }
 
-  if (name === 'hook-scope') {
+  if (name === 'hook-scope' || name === 'hook-role') {
     // A hook must never break the session it is advising. Anything unexpected
     // means no decision, which leaves the normal permission flow in charge.
     try {
       const root = repoRoot();
       if (!root) return 0;
-      const { run } = await import('./commands/hook-scope.js');
+      // Roles are a crew project's rules; a repository without crew has none.
+      if (name === 'hook-role' && !existsSync(join(root, CONFIG_PATH))) return 0;
+      const { run } = await import(`./commands/${name}.js`);
       return run(loadConfig(root), args);
     } catch {
       return 0;

@@ -7,4 +7,23 @@ context:
 execution:
   max_turns: 10
   timeout_seconds: 240
-  allowed_tools: [Read, Glob, Grep, Skill, Edit]
+  allowed_tools:
+    [
+      Read,
+      Glob,
+      Grep,
+      Skill,
+      Edit,
+      'mcp__plugin_crew_crew__git_log',
+      'mcp__plugin_crew_crew__git_show',
+      'mcp__plugin_crew_crew__git_diff_base',
+      'mcp__plugin_crew_crew__graph_chain',
+      'mcp__plugin_crew_crew__graph_files',
+      'mcp__plugin_crew_crew__graph_traps',
+      'mcp__plugin_crew_crew__graph_decisions',
+      'mcp__plugin_crew_crew__graph_tree',
+      'mcp__plugin_crew_crew__crew_plan',
+      'mcp__plugin_crew_crew__crew_work',
+      'mcp__plugin_crew_crew__run_prepare',
+      'mcp__plugin_crew_crew__run_verify',
+    ]

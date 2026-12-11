@@ -5,12 +5,20 @@ description: Show the state of every task and what is worth doing next. Use when
 
 # Where things stand
 
-Cheap and mechanical. Render the board and read it — do not read task bodies,
-and do not spawn anything.
+Cheap and mechanical. Start from the digest — do not read task bodies, and do
+not spawn anything.
+
+```sh
+crew digest
+```
+
+It already says what is waiting on the person, what is in flight, what was
+decided in the most recent piece of work, and what is parked, in at most 60
+lines. For one piece of work in full, `crew digest <slug>`. For the per-task
+table, and to refresh `BOARD.md`:
 
 ```sh
 crew board
-cat .claude/tasks/BOARD.md
 git worktree list
 ```
 

@@ -7,8 +7,12 @@
 
 import { execSync } from 'node:child_process';
 import { setPriority } from 'node:os';
-import { relative, resolve } from 'node:path';
-import { git, gitLines, headSha } from '../lib/git.js';
+import { existsSync } from 'node:fs';
+import { join, relative, resolve } from 'node:path';
+import { worktrees } from '../lib/changes.js';
+import { branches, git, gitLines, headSha } from '../lib/git.js';
+import { checkRed } from '../lib/red.js';
+import { baseRef, readLiveTasks } from '../lib/worktrees.js';
 import { bookkeeping, declaredFiles, readTask, setField } from '../lib/task.js';
 import { run as scopeCheck } from './scope-check.js';
 
@@ -37,7 +41,16 @@ export const run = (cfg, args) => {
   const head = headSha(cfg.root);
 
   if (check) {
-    const { gate, gateSha } = task.meta;
+    // The orchestrator checks from the main checkout, where the task file is
+    // the copy without the worker's stamp and HEAD is the base branch. What
+    // the stamp has to cover is the task's branch, as the worker left it.
+    const live = readLiveTasks(cfg).find((t) => t.id === task.id) ?? task;
+    const { gate, gateSha, branch } = live.meta;
+    const tip =
+      (branch &&
+        branches(cfg.root).includes(branch) &&
+        git(['rev-parse', branch], cfg.root)?.trim()) ||
+      head;
     if (gate !== 'pass') {
       console.error(
         `gate: ${task.file} has no passing gate stamp — run \`npx crew gate\` in the worktree`,
@@ -55,9 +68,9 @@ export const run = (cfg, args) => {
     // since". Anything else means code landed that the gate never saw.
     const allowed = bookkeeping(cfg, task);
     const since =
-      gateSha === head
+      gateSha === tip
         ? []
-        : (git(['diff', '--name-only', `${gateSha}..HEAD`], cfg.root) || '')
+        : (git(['diff', '--name-only', `${gateSha}..${tip}`], cfg.root) || '')
             .split('\n')
             .map((line) => line.trim())
             .filter(Boolean);
@@ -71,7 +84,7 @@ export const run = (cfg, args) => {
       console.error('\n      re-run the gate — this code has not been proved');
       return 1;
     }
-    console.log(`gate: stamped pass on ${gateSha} at ${task.meta.gateAt}`);
+    console.log(`gate: stamped pass on ${gateSha} at ${live.meta.gateAt}`);
     if (since.length) console.log(`      ${since.length} bookkeeping commit(s) since, no code`);
     return 0;
   }
@@ -112,6 +125,19 @@ export const run = (cfg, args) => {
   if (gitLines(['status', '--porcelain', '--', '.', ...unbooked], cfg.root).length) {
     console.error('\ngate: passed, but the work tree is dirty — commit, then run the gate again.');
     return 1;
+  }
+
+  // Last, on the clean tree: it swaps the task's source files out and back.
+  const base = baseRef(cfg);
+  if (base) {
+    const mainCopy = join(worktrees(cfg.root)[0]?.path ?? cfg.root, task.file);
+    const approved = existsSync(mainCopy) ? readTask(mainCopy, task.file) : task;
+    const red = checkRed(cfg, task, base, bookkeeping(cfg, task), approved);
+    if (!red.ok) {
+      console.error(`\ngate: ${red.note}`);
+      return 1;
+    }
+    console.log(`\ngate: ${red.note}`);
   }
 
   setField(path, 'gate', 'pass');

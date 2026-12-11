@@ -5,8 +5,13 @@
 // never stall because the memory layer is missing.
 
 import { execFileSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { contextDir, contextFile, contextName, split, workEntries } from '../lib/graph-queue.js';
+import { readWorks } from '../lib/wall.js';
+import { readLiveTasks } from '../lib/worktrees.js';
 import { onPath } from './preflight.js';
+import { mainRoot, saveWork } from './work.js';
 
 const CLI = process.env.CREW_GRAPH_CLI || 'claude-memory-graph';
 
@@ -217,7 +222,96 @@ const tree = (project, json, htmlFile) => {
   return 0;
 };
 
+/** Write a file that does not exist yet: `name`, else `name` with -2, -3… before the extension. */
+const writeNew = (dir, name, text) => {
+  for (let n = 1; ; n++) {
+    const candidate = n === 1 ? name : name.replace(/\.md$/, `-${n}.md`);
+    try {
+      writeFileSync(join(dir, candidate), text, { flag: 'wx' });
+      return candidate;
+    } catch (err) {
+      if (err.code !== 'EEXIST') throw err;
+    }
+  }
+};
+
+/** A task's own "Graph writes proposed" section: the worker's suggestions, for the orchestrator to judge. */
+export const proposedSection = (text) => {
+  const at = /^## Graph writes proposed\s*$/m.exec(text ?? '');
+  if (!at) return '';
+  const rest = text.slice(at.index + at[0].length);
+  const end = rest.search(/^## /m);
+  return (end < 0 ? rest : rest.slice(0, end)).trim();
+};
+
+/**
+ * `crew graph propose <work>`: what the work owes the graph. With --write,
+ * queue it as a context file for the graph's distill and mark each item, so it
+ * is never queued twice. The workers' own proposals are shown, never queued:
+ * which of them is durable is the orchestrator's call.
+ */
+const propose = (cfg, rest, now = new Date()) => {
+  const slug = rest.find((a) => !a.startsWith('--'));
+  const root = mainRoot(cfg);
+  const work = slug && readWorks(root).find((w) => w.slug === slug);
+  if (!work) {
+    console.error(
+      `usage: crew graph propose <work slug> [--write]${slug ? `\n\nno work ${slug}` : ''}`,
+    );
+    return 2;
+  }
+  const project = cfg.graphProject || cfg.project;
+  const { ready: entries, held } = split(workEntries(work, project));
+  const proposals = readLiveTasks(cfg)
+    .filter((t) => t.meta.work === slug)
+    .map((t) => [t, proposedSection(t.text)])
+    .filter(([, section]) => section);
+
+  if (!entries.length) console.log(`graph: nothing new from ${slug} for the graph`);
+  else {
+    const text = contextFile(entries, { now, summary: `crew: ${work.title ?? slug}` });
+    if (!rest.includes('--write')) console.log(text);
+    else {
+      const dir = contextDir();
+      mkdirSync(dir, { recursive: true });
+      const name = writeNew(dir, contextName(project, slug, now), text);
+      for (const e of entries.filter((x) => x.mark)) {
+        // ['decisions', i], or ['brief', 'decided' | 'rejected', i].
+        const [a, b, c] = e.mark;
+        const holder = c === undefined ? work[a] : work[a][b];
+        const index = c === undefined ? b : c;
+        const item = holder[index];
+        holder[index] =
+          typeof item === 'string' ? { text: item, graph: name } : { ...item, graph: name };
+      }
+      saveWork(root, work);
+      console.log(
+        `graph: queued ${entries.filter((e) => e.mark).length} entr(ies) in ${join(dir, name)}\n` +
+          '       the memory graph applies them at its next distill (claude-memory-graph distill)',
+      );
+    }
+  }
+  if (held.length)
+    console.log(
+      [
+        '',
+        'Held back: the graph takes no decision without its reason. Give one, then propose again:',
+        ...held.map(
+          (h) =>
+            `  ${h.ref}. ${h.text}   → crew work ${slug} decide "${h.text}" --why "<why>" --replaces ${h.ref}`,
+        ),
+      ].join('\n'),
+    );
+  for (const [t, section] of proposals)
+    console.log(`\nTask ${t.id} proposed (yours to judge; not queued):\n${section}`);
+  if (!entries.length && !proposals.length && !held.length)
+    console.log('graph: closed with no graph writes');
+  return 0;
+};
+
 export const run = (cfg, [command = 'prime', ...rest]) => {
+  // Writes a file for the graph to read; needs no graph installed to do it.
+  if (command === 'propose') return propose(cfg, rest);
   if (!onPath(CLI)) {
     console.log(`graph: ${CLI} is not on PATH — no graph context available.`);
     if (cfg.decisionsFile)

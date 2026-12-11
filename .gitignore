@@ -2,3 +2,4 @@ node_modules/
 *.tgz
 evals/results/
 .claude/
+__pycache__/

@@ -23,6 +23,20 @@ const repo = (crew) => {
   return root;
 };
 
+/** A worker's place: a worktree of `root` on a task branch, with crew's config copied in as dispatch leaves it. */
+const worktree = (root) => {
+  execFileSync(
+    'git',
+    ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'x'],
+    { cwd: root },
+  );
+  const path = `${root}-007`;
+  sh(root, 'worktree', 'add', '-q', '-b', 'crew/007-thing', path);
+  mkdirSync(join(path, '.claude'), { recursive: true });
+  writeFileSync(join(path, '.claude', 'crew.config.json'), '{"project":"t","verify":"true"}');
+  return path;
+};
+
 test('a crew repository starts its session told to route work through crew-spec', () => {
   const out = JSON.parse(hook(repo(true)));
   assert.equal(out.hookSpecificOutput.hookEventName, 'SessionStart');
@@ -30,20 +44,30 @@ test('a crew repository starts its session told to route work through crew-spec'
 });
 
 test('a worker on its task branch, and a repository without crew, hear nothing', () => {
+  assert.equal(hook(worktree(repo(true))), '');
+  assert.equal(hook(repo(false)), '');
+});
+
+test('the main checkout left on a task branch is warned about, first', () => {
   const root = repo(true);
   sh(root, 'checkout', '-q', '-b', 'crew/007-thing');
-  assert.equal(hook(root), '');
-  assert.equal(hook(repo(false)), '');
+  const said = say(root, 'a');
+  assert.match(
+    said,
+    /^Note first: the main checkout is on crew\/007-thing, a crew task branch, not main\./,
+  );
+  assert.match(said, /git switch main/);
+  assert.match(said, /crew:crew-spec/, 'and it is still told how the repository works');
 });
 
 test('the orchestrator, a side chat and an unclaimed repo each hear their own role', () => {
   const root = repo(true);
-  assert.match(say(root, 'a'), /No orchestrator is set.*Your session id is a\./);
+  assert.match(say(root, 'a'), /No coordinator is set.*Your session id is a\./);
   claim(root, 'a');
-  assert.match(say(root, 'a'), /You are the orchestrator for t, titled Orchestrator · t/);
+  assert.match(say(root, 'a'), /You are the coordinator for t, titled Coordinator · t/);
   assert.match(
     say(root, 'b'),
-    /Orchestrator · t is the orchestrator.*You are a side chat.*Your session id is b\./,
+    /Coordinator · t is the coordinator.*You are a side chat.*Your session id is b\./,
   );
 });
 
@@ -61,7 +85,7 @@ test('empty or invalid stdin still gets the no-orchestrator text', () => {
   for (const input of ['', 'not json']) {
     assert.match(
       JSON.parse(hook(root, input)).hookSpecificOutput.additionalContext,
-      /No orchestrator is set/,
+      /No coordinator is set/,
     );
   }
 });
@@ -86,4 +110,66 @@ test('the hook puts the plugin bin on PATH once, and only when CLAUDE_ENV_FILE i
   const before = readdirSync(root);
   execFileSync('node', [CLI, 'hook', 'session'], { cwd: root, input: '', env });
   assert.deepEqual(readdirSync(root), before);
+});
+
+const sayWith = (cwd, payload) =>
+  JSON.parse(hook(cwd, JSON.stringify(payload))).hookSpecificOutput.additionalContext;
+
+const withWork = () => {
+  const root = repo(true);
+  mkdirSync(join(root, '.claude', 'crew', 'work'), { recursive: true });
+  writeFileSync(
+    join(root, '.claude', 'crew', 'work', 'smm.json'),
+    JSON.stringify({
+      title: 'SMM labels',
+      stage: 'build',
+      decisions: [{ at: '2026-12-01', text: 'no converter' }],
+    }),
+  );
+  return root;
+};
+
+test('after a compaction the coordinating chat is handed the digest as the record', () => {
+  const text = sayWith(withWork(), { session_id: 'a', source: 'compact' });
+  assert.match(text, /just compacted.*Treat this digest as the record/s);
+  assert.match(text, /Where things stand — t/);
+  assert.match(text, /2026-12-01 {2}no converter/);
+});
+
+test('a fresh start gets the digest too; a side chat and an empty repo do not', () => {
+  const root = withWork();
+  assert.match(sayWith(root, { session_id: 'a', source: 'startup' }), /Where things stand — t/);
+  claim(root, 'a');
+  assert.match(sayWith(root, { session_id: 'a', source: 'resume' }), /Where things stand — t/);
+  assert.doesNotMatch(sayWith(root, { session_id: 'b', source: 'compact' }), /Where things stand/);
+  assert.doesNotMatch(
+    sayWith(repo(true), { session_id: 'a', source: 'compact' }),
+    /Where things stand/,
+  );
+});
+
+test('a worker on its task branch hears nothing, digest or not', () => {
+  const path = worktree(withWork());
+  assert.equal(hook(path, JSON.stringify({ session_id: 'a', source: 'compact' })), '');
+});
+
+test("a work's lead hears that it leads that work, and that work's digest, not the repo's", () => {
+  const root = repo(true);
+  mkdirSync(join(root, '.claude', 'crew', 'work'), { recursive: true });
+  writeFileSync(
+    join(root, '.claude', 'crew', 'work', 'smm.json'),
+    JSON.stringify({ title: 'SMM labels', stage: 'spec' }),
+  );
+  writeFileSync(
+    join(root, '.claude', 'crew', 'work', 'other.json'),
+    JSON.stringify({ title: 'Other thing', stage: 'spec' }),
+  );
+  claim(root, 'a');
+  execFileSync('node', [CLI, 'work', 'smm', 'lead', 'L'], { cwd: root });
+  const said = say(root, 'L');
+  assert.match(said, /You lead one piece of work in t: SMM labels \[smm\]/);
+  assert.match(said, /crew task new <slug> --work smm/);
+  assert.match(said, /Where your work stands \(crew digest smm\)/);
+  assert.doesNotMatch(said, /Other thing/);
+  assert.doesNotMatch(said, /You are a side chat/);
 });
