@@ -46,6 +46,8 @@ directly: the session hook puts the plugin's `bin/` on PATH.
 | `crew task <id> approve` / `set <status\|model\|env> <value>` | approve it, or set one field |
 | `crew task <id> signoff` / `sendback` | sign off a `pending-<env>` task, or send a blocked one back to build |
 | `crew task <id> edit` | change the spec from JSON on stdin: `{"old","new"}` or `{"section","append"}` |
+| `crew task <id> write` | replace a draft spec with the markdown on stdin, checked against the task schema |
+| `crew work <slug> write` | write the work file from JSON on stdin, checked against the work schema |
 | `crew task <id> block <who> <reason>` | stop a task, saying who stopped it and why |
 | `crew task <id> question [--affects ids] <q>` | a reviewer's doubt about the group's approach: blocks the task and puts the question on the work's card |
 | `crew plan [task\|part]` | the plan map slice bearing on a task |

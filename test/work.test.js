@@ -286,3 +286,30 @@ test('a work has one lead chat, a chat leads one work, and --force takes over', 
   const saved = JSON.parse(readFileSync(join(root, WORK_DIR, 'a.json'), 'utf8'));
   assert.equal(saved.lead, undefined);
 });
+
+test('write creates and replaces the work file, and refuses bad input without writing', () => {
+  const { root, cfg } = setup({});
+  const file = join(root, WORK_DIR, 'fresh.json');
+  const write = (slug, text) => {
+    const out = [];
+    const err = [];
+    const { log, error } = console;
+    console.log = (line) => out.push(line);
+    console.error = (line) => err.push(line);
+    try {
+      return { code: run(cfg, [slug, 'write'], text), out, err };
+    } finally {
+      Object.assign(console, { log, error });
+    }
+  };
+
+  assert.equal(write('fresh', JSON.stringify({ title: 'First' })).code, 0);
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).title, 'First');
+  assert.equal(write('fresh', JSON.stringify({ title: 'Second' })).code, 0);
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).title, 'Second');
+
+  assert.match(write('../escape', JSON.stringify({ title: 'X' })).err[0], /not a work slug/);
+  assert.match(write('fresh', '{nope').err[0], /not JSON/);
+  assert.equal(write('fresh', JSON.stringify({ title: 7 })).code, 1);
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).title, 'Second');
+});
