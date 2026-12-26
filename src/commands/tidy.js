@@ -10,22 +10,24 @@
 // There is no hook for a chat being archived, so this cannot run then. It
 // names the chats whose work is finished instead, for the person to archive.
 
-import {
-  appendFileSync,
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  renameSync,
-} from 'node:fs';
+import { appendFileSync, copyFileSync, mkdirSync, readFileSync, renameSync } from 'node:fs';
 import { basename, dirname, join, relative } from 'node:path';
 import { statuses } from '../lib/config.js';
-import { branches, git, gitLines } from '../lib/git.js';
+import { branches, currentBranch, git } from '../lib/git.js';
 import { worktrees } from '../lib/changes.js';
 import { previewConfig } from '../lib/preview.js';
 import { readTasks, setField } from '../lib/task.js';
 import { readWorks } from '../lib/wall.js';
-import { baseRef, dirtyFiles, isGone, isMerged, readLiveTasks, taskFor } from '../lib/worktrees.js';
+import {
+  baseRef,
+  dirtyFiles,
+  hasOwnCopy,
+  isGone,
+  isMerged,
+  readLiveTasks,
+  taskFor,
+  taskTrees,
+} from '../lib/worktrees.js';
 import { mainRoot, saveWork } from './work.js';
 
 /** Where finished task files go: out of every view, still on disk, still holding their ids. */
@@ -43,13 +45,14 @@ const survey = (cfg) => {
   const tasks = [...live, ...readTasks(join(cfg.root, cfg.tasksDir, DONE_DIR))];
   const local = new Set(branches(cfg.root));
   const preview = previewConfig(cfg)?.dir;
-  const [main, ...trees] = worktrees(cfg.root);
+  const [main] = worktrees(cfg.root);
+  const trees = taskTrees(cfg);
   const gone = [];
   const finished = [];
   const pending = [];
   const kept = [];
   const spare = [];
-  const held = new Set([main?.branch]);
+  const held = new Set([main?.branch, currentBranch(cfg.root)]);
 
   for (const tree of trees) {
     if (isGone(tree)) {
@@ -148,13 +151,11 @@ export const run = (config, args = []) => {
   }
   const { tasks: known, gone, finished, pending, kept, spare, merged, deletable } = survey(cfg);
 
-  // The worker's copy of the task file has its final status and notes, and is never committed.
-  // An unmodified tracked copy is only as new as the branch, so main's wins over it.
+  // A task handed over before tasks had one file has its final status and notes in its worktree only.
   const keepCopy = ({ tree, task }) => {
     const rel = join(cfg.tasksDir, task.file);
     const theirs = join(tree.path, rel);
-    const changed = gitLines(['status', '--porcelain', '--ignored', '--', rel], tree.path);
-    if (!changed.length || !existsSync(theirs)) return;
+    if (!hasOwnCopy(cfg, tree.path, task.file)) return;
     if (readFileSync(task.path, 'utf8') === readFileSync(theirs, 'utf8')) return;
     say(`keep   ${relative(root, task.path)} from the worktree`);
     if (dry) return;

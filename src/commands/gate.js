@@ -8,11 +8,11 @@
 import { execSync } from 'node:child_process';
 import { setPriority } from 'node:os';
 import { existsSync } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
-import { worktrees } from '../lib/changes.js';
-import { branches, git, gitLines, headSha } from '../lib/git.js';
+import { join } from 'node:path';
+import { branches, git, headSha } from '../lib/git.js';
+import { findTask } from '../lib/handover.js';
 import { checkRed } from '../lib/red.js';
-import { baseRef, readLiveTasks } from '../lib/worktrees.js';
+import { baseRef, mainRoot, readApproved, readLiveTasks } from '../lib/worktrees.js';
 import { bookkeeping, declaredFiles, readTask, setField } from '../lib/task.js';
 import { run as scopeCheck } from './scope-check.js';
 
@@ -28,6 +28,35 @@ const shell = (command, cfg) => {
   }
 };
 
+// Its own reader, not wall's `sections`: a `## ` line in a code block must not
+// end the section early, or the items after it would go unchecked.
+const definitionOfDone = (text) => {
+  const lines = [];
+  let fenced = false;
+  let inside = false;
+  for (const line of text.split(/\r?\n/)) {
+    if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
+    const heading = !fenced && /^##\s+(.+?)\s*$/.exec(line);
+    if (heading) inside = heading[1].toLowerCase() === 'definition of done';
+    // Ticking an item off is not changing it.
+    else if (inside) lines.push(line.replace(/^(\s*[-*] )\[x\]/i, '$1[ ]').trimEnd());
+  }
+  return lines.join('\n').trim();
+};
+
+const contract = (task) => ({
+  'files:': declaredFiles(task).sort().join('\n'),
+  'red:': String(task.meta.red ?? ''),
+  'the Definition of done': definitionOfDone(task.text),
+});
+
+/** The parts of the task that no longer say what the person approved. */
+export const contractChanges = (task, approved) => {
+  const now = contract(task);
+  const then = contract(approved);
+  return Object.keys(now).filter((part) => now[part] !== then[part]);
+};
+
 export const run = (cfg, args) => {
   const check = args.includes('--check');
   const taskArg = args.find((arg) => !arg.startsWith('-'));
@@ -36,14 +65,25 @@ export const run = (cfg, args) => {
     return 2;
   }
 
-  const path = resolve(cfg.root, taskArg);
-  const task = readTask(path, relative(cfg.root, path));
+  const task = findTask(cfg, taskArg);
+  if (!task) {
+    console.error(`gate: no task "${taskArg}"`);
+    return 2;
+  }
   const head = headSha(cfg.root);
 
+  const approved = readApproved(cfg, task);
+  const changed = approved ? contractChanges(task, approved) : [];
+  if (changed.length) {
+    console.error(`gate: ${changed.join(', ')} in ${task.file} changed since it was approved.`);
+    console.error('      Put it back. If the change is right, block the task and say so;');
+    console.error(`      the person approves it again: npx crew task ${task.id} approve`);
+    return 1;
+  }
+
   if (check) {
-    // The orchestrator checks from the main checkout, where the task file is
-    // the copy without the worker's stamp and HEAD is the base branch. What
-    // the stamp has to cover is the task's branch, as the worker left it.
+    // The orchestrator checks from the main checkout, where HEAD is the base
+    // branch: what the stamp has to cover is the task's branch.
     const live = readLiveTasks(cfg).find((t) => t.id === task.id) ?? task;
     const { gate, gateSha, branch } = live.meta;
     const tip =
@@ -122,7 +162,12 @@ export const run = (cfg, args) => {
   // A stamp on a dirty tree would certify a commit that does not contain what
   // was proved. Bookkeeping is never committed, so it does not count.
   const unbooked = bookkeeping(cfg, task).map((file) => `:(exclude)${file}`);
-  if (gitLines(['status', '--porcelain', '--', '.', ...unbooked], cfg.root).length) {
+  const uncommitted = git(['status', '--porcelain', '--', '.', ...unbooked], cfg.root);
+  if (uncommitted === null) {
+    console.error('\ngate: git status failed, so the work tree cannot be called clean.');
+    return 1;
+  }
+  if (uncommitted.trim()) {
     console.error('\ngate: passed, but the work tree is dirty — commit, then run the gate again.');
     return 1;
   }
@@ -130,9 +175,9 @@ export const run = (cfg, args) => {
   // Last, on the clean tree: it swaps the task's source files out and back.
   const base = baseRef(cfg);
   if (base) {
-    const mainCopy = join(worktrees(cfg.root)[0]?.path ?? cfg.root, task.file);
-    const approved = existsSync(mainCopy) ? readTask(mainCopy, task.file) : task;
-    const red = checkRed(cfg, task, base, bookkeeping(cfg, task), approved);
+    const mainCopy = join(mainRoot(cfg), task.file);
+    const spec = approved ?? (existsSync(mainCopy) ? readTask(mainCopy, task.file) : task);
+    const red = checkRed(cfg, task, base, bookkeeping(cfg, task), spec);
     if (!red.ok) {
       console.error(`\ngate: ${red.note}`);
       return 1;
@@ -140,9 +185,9 @@ export const run = (cfg, args) => {
     console.log(`\ngate: ${red.note}`);
   }
 
-  setField(path, 'gate', 'pass');
-  setField(path, 'gateSha', headSha(cfg.root));
-  setField(path, 'gateAt', new Date().toISOString());
+  setField(task.path, 'gate', 'pass');
+  setField(task.path, 'gateSha', headSha(cfg.root));
+  setField(task.path, 'gateAt', new Date().toISOString());
   console.log(`\ngate: passed and stamped on ${headSha(cfg.root)}`);
   return 0;
 };

@@ -8,7 +8,7 @@
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { readTask } from '../lib/task.js';
+import { findTask } from '../lib/handover.js';
 
 const LAYERS = ['feature', 'architecture', 'brainstorm'];
 
@@ -185,7 +185,8 @@ export const run = (cfg, args) => {
 
   // A task file, or a bare part id — the worker has the first, the
   // orchestrator writing the spec usually has only the second.
-  const id = existsSync(target) ? readTask(target).meta.part : target;
+  const task = findTask(cfg, target);
+  const id = task ? task.meta.part : target;
   if (!id) {
     console.log(`${target} has no \`part:\` in its frontmatter — nothing to look up.`);
     return 0;

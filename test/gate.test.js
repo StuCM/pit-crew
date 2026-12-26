@@ -64,7 +64,7 @@ test("the check, run from the main checkout, reads the worker's stamp and the br
 test('code committed to the branch after the stamp fails the check, from either checkout', () => {
   const { root, tree } = built();
   writeFileSync(join(tree, 'src', 'a.py'), 'x = 2\n');
-  sh(tree, 'commit', '-qam', 'after the gate');
+  sh(tree, 'commit', '-qm', 'after the gate', 'src/a.py');
   for (const where of [root, tree]) {
     const got = check(config(where), '.claude/tasks/007-thing.md');
     assert.equal(got.code, 1, where);

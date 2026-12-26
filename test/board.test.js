@@ -153,14 +153,18 @@ const boardJson = (root) => {
 
 const boardStatus = (root) => boardJson(root).tasks[0].status;
 
-test('an unmerged branch commit is what the board shows, in BOARD.md too', () => {
+test("a task file committed to the branch does not beat the main checkout's, and one BOARD.md is written", () => {
   const { root } = liveRepo('done');
-  assert.equal(boardStatus(root), 'done');
-  run(config(root), []);
+  const tree = `${root}-board`;
+  sh(root, `git worktree add -q ${tree} crew/007-thing`);
+  assert.equal(boardStatus(root), 'building');
+  assert.equal(boardStatus(tree), 'building');
+  run(config(tree), []);
   assert.match(
     readFileSync(join(root, '.claude', 'tasks', 'BOARD.md'), 'utf8'),
-    /\| 007 \| A thing \| `done`/,
+    /\| 007 \| A thing \| `building`/,
   );
+  assert.equal(existsSync(join(tree, '.claude', 'tasks', 'BOARD.md')), false);
 });
 
 test('--json emits the work titles by slug', () => {
@@ -208,12 +212,12 @@ test('a deleted branch falls back to the main checkout copy', () => {
   assert.equal(boardStatus(root), 'building');
 });
 
-test('a task file deleted in the worktree falls back to the branch copy', () => {
+test('a task file deleted in the worktree falls back to the main checkout copy', () => {
   const { root } = liveRepo('done');
   const tree = `${root}-wt2`;
   sh(root, `git worktree add -q ${tree} crew/007-thing`);
   rmSync(join(tree, '.claude', 'tasks', '007-thing.md'));
-  assert.equal(boardStatus(root), 'done');
+  assert.equal(boardStatus(root), 'building');
 });
 
 test('a gitignored task file is read from the worktree, never from the branch', () => {

@@ -4,9 +4,11 @@
 // unspecified one. Nothing measured it, so nothing could have contradicted it.
 
 import { appendFileSync, mkdirSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 import { gitLines } from '../lib/git.js';
-import { declaredFiles, readTask } from '../lib/task.js';
+import { findTask } from '../lib/handover.js';
+import { declaredFiles } from '../lib/task.js';
+import { mainRoot } from '../lib/worktrees.js';
 
 export const run = (cfg, [taskArg, event]) => {
   if (!taskArg || !event) {
@@ -14,8 +16,11 @@ export const run = (cfg, [taskArg, event]) => {
     return 2;
   }
 
-  const path = resolve(cfg.root, taskArg);
-  const task = readTask(path, relative(cfg.root, path));
+  const task = findTask(cfg, taskArg);
+  if (!task) {
+    console.error(`log: no task "${taskArg}"`);
+    return 2;
+  }
   const base = task.meta.gateSha ? `${cfg.baseBranch}...${task.meta.gateSha}` : null;
 
   const entry = {
@@ -32,7 +37,7 @@ export const run = (cfg, [taskArg, event]) => {
     commits: base ? gitLines(['rev-list', '--count', base], cfg.root)[0] || null : null,
   };
 
-  const file = join(cfg.root, cfg.log);
+  const file = join(mainRoot(cfg), cfg.log);
   mkdirSync(dirname(file), { recursive: true });
   appendFileSync(file, `${JSON.stringify(entry)}\n`);
   console.log(`log: ${event} ${task.id}`);

@@ -93,11 +93,30 @@ test('approve moves a draft to approved, logs the spec event and renders the boa
   );
 });
 
-test('approve refuses a task that is not a draft', () => {
+test('approve again, from approved or blocked, clears the block and replaces what was approved', () => {
+  const { cfg, path, root } = setup();
+  const kept = join(root, '.claude', 'crew', 'approved', '007.md');
+  call(cfg, ['007', 'approve']);
+  assert.equal(readFileSync(kept, 'utf8'), readFileSync(path, 'utf8'));
+
+  edit(cfg, { old: 'it opens', new: 'it opens twice' });
+  assert.doesNotMatch(readFileSync(kept, 'utf8'), /opens twice/);
+  assert.equal(call(cfg, ['007', 'approve']).code, 0);
+  assert.match(readFileSync(kept, 'utf8'), /opens twice/);
+
+  call(cfg, ['007', 'block', 'worker', 'needs', 'src/b.ts']);
+  edit(cfg, { old: 'opens twice', new: 'opens once' });
+  assert.equal(call(cfg, ['007', 'approve']).code, 0);
+  const meta = frontmatter(readFileSync(path, 'utf8'));
+  assert.deepEqual([meta.status, meta.blocked], ['approved', undefined]);
+  assert.match(readFileSync(kept, 'utf8'), /opens once/);
+});
+
+test('approve refuses a task already being built', () => {
   const { cfg, path } = setup('building');
   const { code, err } = call(cfg, ['007', 'approve']);
   assert.equal(code, 1);
-  assert.match(err[0], /task is building, not draft/);
+  assert.match(err[0], /task is building, not draft, approved or blocked/);
   assert.equal(frontmatter(readFileSync(path, 'utf8')).status, 'building');
 });
 

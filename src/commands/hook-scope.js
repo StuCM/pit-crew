@@ -8,10 +8,13 @@
 // anything — the orchestrator session works on the base branch and edits task
 // files, and a hook that stopped it would be turned off within the hour.
 
-import { existsSync, readFileSync } from 'node:fs';
-import { isAbsolute, join, relative, resolve } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { isAbsolute, relative, resolve } from 'node:path';
 import { currentBranch } from '../lib/git.js';
-import { bookkeeping, declaredFiles, inScope, readTask } from '../lib/task.js';
+import { findTask as lookUp } from '../lib/handover.js';
+import { taskForBranch } from '../lib/roles.js';
+import { bookkeeping, declaredFiles, inScope } from '../lib/task.js';
+import { readApproved } from '../lib/worktrees.js';
 
 const allow = () => 0;
 
@@ -37,20 +40,11 @@ const readStdin = () => {
 };
 
 /**
- * Which task is this session working on? The branch carries it — the dispatch
- * names the branch `<prefix><id>-<slug>` from the task file — and CREW_TASK
- * overrides for a worktree checked out some other way.
+ * Which task is this session working on? The one whose `branch:` is checked
+ * out here; CREW_TASK overrides for a worktree checked out some other way.
  */
-export const findTask = (cfg, branch) => {
-  if (process.env.CREW_TASK) {
-    const path = resolve(cfg.root, process.env.CREW_TASK);
-    return existsSync(path) ? path : null;
-  }
-  if (!branch || !branch.startsWith(cfg.branchPrefix)) return null;
-
-  const path = join(cfg.root, cfg.tasksDir, `${branch.slice(cfg.branchPrefix.length)}.md`);
-  return existsSync(path) ? path : null;
-};
+export const findTask = (cfg, branch) =>
+  lookUp(cfg, process.env.CREW_TASK || taskForBranch(cfg, branch));
 
 export const run = (cfg, _args, payload = readStdin()) => {
   if (!payload) return allow();
@@ -58,11 +52,10 @@ export const run = (cfg, _args, payload = readStdin()) => {
   const target = payload.tool_input?.file_path || payload.tool_input?.notebook_path;
   if (typeof target !== 'string' || !target) return allow();
 
-  const taskPath = findTask(cfg, currentBranch(cfg.root));
-  if (!taskPath) return allow();
+  const task = findTask(cfg, currentBranch(cfg.root));
+  if (!task) return allow();
 
-  const task = readTask(taskPath, relative(cfg.root, taskPath));
-  const declared = declaredFiles(task);
+  const declared = declaredFiles(readApproved(cfg, task) ?? task);
   if (!declared.length) return allow();
 
   // Anything outside the repository is not this contract's business.

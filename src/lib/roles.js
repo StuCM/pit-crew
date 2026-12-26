@@ -10,9 +10,12 @@
 // words. It catches mistakes; a determined agent could get past it, and it is
 // not meant as a security boundary.
 
-import { existsSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
+import { statuses } from './config.js';
 import { git } from './git.js';
+import { branchFor } from './handover.js';
+import { readTasks } from './task.js';
+import { mainRoot, taskPath } from './worktrees.js';
 
 /** The simple commands in a shell line, each as its words, with leading `VAR=value` dropped. */
 export const commands = (line) =>
@@ -167,11 +170,19 @@ export const checkOrchestratorCommand = (line, { root, branch, baseBranch }) => 
   return null;
 };
 
-/** The task file a branch belongs to, if it is a crew task branch with its file present. */
+/** The task file a branch belongs to, by its `branch:` field, or null. */
 export const taskForBranch = (cfg, branch) => {
-  if (!branch || !branch.startsWith(cfg.branchPrefix)) return null;
-  const path = join(cfg.root, cfg.tasksDir, `${branch.slice(cfg.branchPrefix.length)}.md`);
-  return existsSync(path) ? path : null;
+  if (!branch || branch === cfg.baseBranch) return null;
+  const tasks = readTasks(join(mainRoot(cfg), cfg.tasksDir));
+  // Several tasks can share a branch: the one being worked on, else one not finished.
+  const mine = tasks.filter((t) => branchFor(cfg, t) === branch);
+  const task =
+    mine.find((t) => t.meta.status === 'building') ??
+    mine.find((t) => t.meta.status === 'review') ??
+    mine.find((t) => !statuses(cfg)[t.meta.status]?.terminal) ??
+    // Finished, and still in its worktree. The home on a finished task's branch is the person's.
+    (mainRoot(cfg) === cfg.root ? null : mine[0]);
+  return task ? taskPath(cfg, task.file) : null;
 };
 
 /**

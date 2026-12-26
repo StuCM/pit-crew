@@ -70,7 +70,7 @@ test('init adds only the task-state ignores .gitignore is missing, once', () => 
   ignoreTaskState(root);
   assert.equal(
     readFileSync(join(root, '.gitignore'), 'utf8'),
-    'node_modules/\n.claude/tasks/\n.claude/plans/\n.claude/crew/work/\n.claude/crew/log.jsonl\n',
+    'node_modules/\n.claude/tasks/\n.claude/plans/\n.claude/crew/work/\n.claude/crew/approved/\n.claude/crew/log.jsonl\n',
   );
 });
 

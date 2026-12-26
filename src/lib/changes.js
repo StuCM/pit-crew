@@ -4,8 +4,10 @@
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, realpathSync } from 'node:fs';
+import { loadConfig } from './config.js';
 import { git, gitLines } from './git.js';
 import { bookkeeping, declaredFiles, inScope } from './task.js';
+import { mainRoot } from './worktrees.js';
 
 const MAX_DIFF = 2 << 20;
 const MAX_UNTRACKED = 40;
@@ -35,9 +37,18 @@ export const worktrees = (root) => {
   return out;
 };
 
-/** Is this path the repository's main checkout, rather than one of its worktrees? */
+// The checkout crew's tasks live in, else git's main one where crew is not set up.
+const homeOf = (root) => {
+  try {
+    return mainRoot(loadConfig(root));
+  } catch {
+    return worktrees(root)[0]?.path;
+  }
+};
+
+/** Is this path the checkout the person works from, rather than a worktree? */
 export const isMainCheckout = (root) => {
-  const main = worktrees(root)[0]?.path;
+  const main = homeOf(root);
   if (!main) return true;
   try {
     return realpathSync(main) === realpathSync(root);
