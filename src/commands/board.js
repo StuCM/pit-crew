@@ -7,7 +7,7 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { branches } from '../lib/git.js';
-import { readLiveTasks } from '../lib/worktrees.js';
+import { mainRoot, readLiveTasks } from '../lib/worktrees.js';
 import { statuses } from '../lib/config.js';
 import { snapshot } from '../lib/wall.js';
 import { groupView } from './work.js';
@@ -82,7 +82,9 @@ export const render = (tasks, known, live, cfg) => {
   return { text: out.join('\n'), waiting, total: ordered.length };
 };
 
-export const run = (cfg, args = []) => {
+export const run = (config, args = []) => {
+  // One board, beside the tasks, whichever worktree renders it.
+  const cfg = { ...config, root: mainRoot(config) };
   if (args.includes('--json')) {
     const { tasks, works } = snapshot(cfg);
     console.log(

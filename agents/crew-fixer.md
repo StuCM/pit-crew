@@ -12,7 +12,8 @@ right the first time.
 
 ## What you are given
 
-- the task file, which is the spec
+- the task file, which is the spec. It is in the main checkout, not the
+  worktree: read it at the path given, and leave it as it is
 - the base commit the branch started from
 - the suggestions, each with a file, a line, the text they pointed at, what
   they want changed, and where it belongs:
@@ -40,9 +41,9 @@ out elsewhere, stop and say so — do not edit on a detached HEAD.
    - `uncommitted`: leave it uncommitted
 
 Stay inside the spec's `files:`. The scope hook refuses anything else, and
-a suggestion that needs another file is one to skip and report. On a branch
-renamed for its PR the hook cannot find the task and allows everything, so
-the limit is yours to keep.
+a suggestion that needs another file is one to skip and report. If the
+branch is not the task's `branch:`, the hook cannot find the task and allows
+everything, so the limit is yours to keep.
 
 ## Then fold the fixups in
 

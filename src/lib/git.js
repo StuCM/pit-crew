@@ -42,6 +42,7 @@ export const TASK_STATE = [
   '.claude/tasks/',
   '.claude/plans/',
   '.claude/crew/work/',
+  '.claude/crew/approved/',
   '.claude/crew/log.jsonl',
 ];
 

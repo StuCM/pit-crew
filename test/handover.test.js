@@ -61,34 +61,41 @@ test('crew dispatch --json cuts the worktree and prints a card that ends in the 
   assert.match(result.card.prompt, /set_session_model.*/);
   assert.ok(result.card.prompt.includes('`opus`'));
   assert.ok(result.card.prompt.endsWith(result.brief));
-  assert.match(result.brief, /crew-worker skill for task \.claude\/tasks\/007-thing\.md/);
+  assert.ok(result.brief.includes(`crew-worker skill for task ${file}.`));
 
   assert.ok(existsSync(join(tree, '.claude', 'crew.config.json')));
   assert.equal(
     readFileSync(join(tree, '.claude', 'crew', 'project.md'), 'utf8'),
     '# Project brief\n',
   );
-  assert.equal(statusOf(join(tree, '.claude', 'tasks', '007-thing.md')), 'building');
-  assert.equal(statusOf(file), 'approved', 'the main checkout copy is left alone');
+  assert.equal(statusOf(file), 'building');
+  assert.match(
+    readFileSync(join(root, '.claude', 'crew', 'approved', '007.md'), 'utf8'),
+    /status: approved/,
+  );
   assert.match(readFileSync(join(root, '.claude', 'crew', 'log.jsonl'), 'utf8'), /"dispatch"/);
 
   const board = JSON.parse(crew(root, 'board', '--json').stdout);
   assert.equal(board.tasks[0].status, 'building');
 });
 
-test('a spec nobody committed is copied into the worktree', () => {
+test('neither the task nor its work file is copied into the worktree', () => {
   const { root, cfg } = fixture();
   writeTask(
     root,
     '008-other.md',
-    task({ status: 'approved', files: ['src/b.ts'] })
+    withWork(task({ status: 'approved', files: ['src/b.ts'] }))
       .replace('id: 007', 'id: 008')
       .replace('crew/007-thing', 'crew/008-other'),
   );
+  mkdirSync(join(root, '.claude', 'crew', 'work'));
+  writeFileSync(join(root, '.claude', 'crew', 'work', 'smm.json'), '{"title":"SMM"}');
   const result = dispatch(cfg, findTask(cfg, '8'));
   assert.equal(result.ok, true, result.reason);
-  assert.ok(result.copied.includes('.claude/tasks/008-other.md'));
-  assert.equal(statusOf(join(result.worktree, '.claude', 'tasks', '008-other.md')), 'building');
+  assert.deepEqual(result.copied, ['.claude/crew.config.json', '.claude/crew/project.md']);
+  assert.equal(existsSync(join(result.worktree, '.claude', 'tasks', '008-other.md')), false);
+  assert.equal(existsSync(join(result.worktree, '.claude', 'crew', 'work')), false);
+  assert.equal(statusOf(join(root, '.claude', 'tasks', '008-other.md')), 'building');
 });
 
 test('a draft is refused and nothing is created', () => {
@@ -120,19 +127,18 @@ test('an unmerged branch touching the same files is reported, not refused', () =
   assert.equal(existsSync(join(root, 'p-007')), true);
 });
 
-test('the gate stamps over an uncommitted task file, but not over uncommitted code', () => {
-  const { root } = fixture();
+test("the gate stamps main's file though the worktree has a tracked copy, but not over uncommitted code", () => {
+  const { root, file } = fixture();
   writeFileSync(join(root, '.git', 'info', 'exclude'), '.claude/crew*\n');
   assert.equal(crew(root, 'dispatch', '7', '--json').status, 0);
   const tree = join(root, 'p-007');
   writeFileSync(join(tree, 'src', 'a.ts'), 'two\n');
   sh(tree, 'commit', '-qm', 'feat: two', 'src/a.ts');
   const taskFile = '.claude/tasks/007-thing.md';
-  assert.notEqual(sh(tree, 'status', '--porcelain', '--', taskFile), '');
-
   const passed = crew(tree, 'gate', taskFile);
   assert.equal(passed.status, 0, passed.stderr);
-  assert.equal(statusOf(join(tree, taskFile)), 'building');
+  assert.match(readFileSync(file, 'utf8'), /gate: pass/);
+  assert.equal(sh(tree, 'status', '--porcelain'), '', 'the tracked copy is untouched');
 
   writeFileSync(join(tree, 'src', 'a.ts'), 'three\n');
   assert.match(crew(tree, 'gate', taskFile).stderr, /work tree is dirty/);
@@ -159,7 +165,6 @@ test('a reviewer question raised in a worktree reaches the main work file and ho
 
   const first = dispatch(cfg, findTask(cfg, '7'));
   assert.equal(first.ok, true, first.reason);
-  assert.ok(first.copied.includes('.claude/crew/work/smm.json'), 'the reviewer reads the brief');
 
   const asked = crew(
     first.worktree,
@@ -179,7 +184,7 @@ test('a reviewer question raised in a worktree reaches the main work file and ho
     'wrapped?',
   );
   assert.equal(asked.status, 0, asked.stderr);
-  assert.equal(statusOf(join(first.worktree, '.claude', 'tasks', '007-thing.md')), 'blocked');
+  assert.equal(statusOf(join(root, '.claude', 'tasks', '007-thing.md')), 'blocked');
   const raised = JSON.parse(readFileSync(workFile, 'utf8')).raised;
   assert.deepEqual(raised, [
     {
@@ -204,7 +209,7 @@ test('a reviewer question raised in a worktree reaches the main work file and ho
   assert.equal(answered.status, 0, answered.stderr);
   assert.match(answered.stdout, /crew task 007 sendback/);
   assert.equal(dispatch(cfg, findTask(cfg, '8')).ok, true);
-  assert.equal(crew(first.worktree, 'task', '007', 'sendback').status, 0);
+  assert.equal(crew(root, 'task', '007', 'sendback').status, 0);
 });
 
 test('a pilot holds the rest of its group until it is done', () => {

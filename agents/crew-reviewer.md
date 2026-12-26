@@ -18,11 +18,12 @@ reason you were spawned.
 
 ## What you are given
 
-- the task file — the spec, including **Graph context** and **Definition of done**
+- the task file — the spec, including **Graph context** and **Definition of done**.
+  It is in the main checkout, not the worktree: read it at the path you are given
 - the diff, against the base branch: `git_diff_base` with the task's `branch`
   (from its frontmatter) and `stat: true` for the files, then each one by
   `path`. A diff pasted into your brief is a summary; read the branch
-- if the task has `work:`, the work file `.claude/crew/work/<slug>.json`.
+- if the task has `work:`, its work file, which `crew_work` with the slug prints.
   Its `brief` is the approach the person approved for the whole group:
   the shape (replace, extend, wrap, reuse, new), the target, the direction,
   and the alternative they turned down

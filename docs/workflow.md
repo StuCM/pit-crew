@@ -44,7 +44,7 @@ Who does what, once crew is installed ([getting-started.md](getting-started.md))
 | | where | read by |
 |---|---|---|
 | a piece of work: the scout's findings, the brief, the challenge, decisions, its lead | `.claude/crew/work/<slug>.json` | the digest, the front door, the lead after a compaction |
-| a task: the spec, its status, the gate stamp | `.claude/tasks/<id>-<slug>.md` (the worker's copy in its worktree) | the board, the gate, the reviewer |
+| a task: the spec, its status, the gate stamp | `.claude/tasks/<id>-<slug>.md` in the checkout you run crew from, whichever worktree changes it; the text you approved is kept in `.claude/crew/approved/<id>.md` | the board, the gate, the reviewer |
 | tangents | `.claude/crew/parked.json` | the digest |
 | what was decided, for later projects | the memory graph, via `crew graph propose` at close | the scout and the challenger |
 

@@ -8,13 +8,15 @@
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { worktrees } from '../lib/changes.js';
 import { statuses } from '../lib/config.js';
 import { loadSchema, validate } from '../lib/schema.js';
 import { readTasks, setField } from '../lib/task.js';
 import { readWorks, WORK_DIR } from '../lib/wall.js';
+import { mainRoot, saveApproved } from '../lib/worktrees.js';
 import { run as logEvent } from './log.js';
 import { run as renderBoard, waitReason } from './board.js';
+
+export { mainRoot };
 
 export const SHAPES = ['replace', 'extend', 'wrap', 'reuse', 'new'];
 
@@ -27,12 +29,6 @@ const USAGE = `usage: crew work                  every piece of work, with its t
        crew work <slug> decide <text…> [--why <why…>] [--replaces <d1|b1>]   record a decision the person made, as they made it
        crew work <slug> write   (the whole work file, JSON on stdin; creates it if none)
        crew work <slug> lead <session-id> [--force] | release   make a chat this work's lead`;
-
-/**
- * The checkout that holds the real work files. A worker runs in a worktree
- * whose .claude/ is a copy, and a question it raises must reach the person.
- */
-export const mainRoot = (cfg) => worktrees(cfg.root)[0]?.path ?? cfg.root;
 
 export const workPath = (root, slug) => join(root, WORK_DIR, `${slug}.json`);
 
@@ -176,7 +172,9 @@ const list = (value) => (Array.isArray(value) ? value : value ? [value] : []);
 
 /** Its tasks, in the work file's `order:` first, then by id. */
 export const tasksOf = (cfg, work) => {
-  const mine = readTasks(join(cfg.root, cfg.tasksDir)).filter((t) => t.meta.work === work.slug);
+  const mine = readTasks(join(mainRoot(cfg), cfg.tasksDir)).filter(
+    (t) => t.meta.work === work.slug,
+  );
   const order = list(work.order).map(String);
   const at = (t) => (order.includes(t.id) ? order.indexOf(t.id) : order.length);
   return mine.sort((a, b) => at(a) - at(b) || a.id.localeCompare(b.id));
@@ -362,7 +360,8 @@ const write = (cfg, slug, input) => {
   return 0;
 };
 
-export const run = (cfg, [slug, verb, ...rest] = [], input) => {
+export const run = (config, [slug, verb, ...rest] = [], input) => {
+  const cfg = { ...config, root: mainRoot(config) };
   if (slug && verb === 'write') return write(cfg, slug, input);
   const works = readWorks(cfg.root);
   if (!slug) {
@@ -443,6 +442,8 @@ export const run = (cfg, [slug, verb, ...rest] = [], input) => {
     setField(t.path, 'status', 'approved');
     logEvent(cfg, [t.path, 'spec']);
   }
+  // An approved task not yet started may have been edited since: this approves it as it stands.
+  for (const t of tasks) if (['draft', 'approved'].includes(t.meta.status)) saveApproved(cfg, t);
   work.brief = { ...work.brief, approved: today() };
   work.stage = 'build';
   saveWork(cfg.root, work);

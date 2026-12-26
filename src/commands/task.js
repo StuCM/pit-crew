@@ -5,13 +5,15 @@
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { statuses } from '../lib/config.js';
+import { findTask } from '../lib/handover.js';
 import { clearField, frontmatter, readTask, readTasks, setField } from '../lib/task.js';
 import { loadSchema, validate } from '../lib/schema.js';
 import { taskView } from '../lib/wall.js';
 import { run as logEvent } from './log.js';
 import { run as renderBoard } from './board.js';
 import { templateText } from './init.js';
-import { mainRoot, openRaised, saveWork } from './work.js';
+import { openRaised, saveWork } from './work.js';
+import { mainRoot, saveApproved } from '../lib/worktrees.js';
 import { readWorks } from '../lib/wall.js';
 
 // Who can stop a task. The pit wall and the board show this beside the
@@ -20,7 +22,7 @@ export const BLOCKERS = ['worker', 'reviewer', 'rounds', 'scope', 'challenger', 
 
 const USAGE = `usage: crew task new <slug> [--work <slug>] [--title <title…>]
        crew task <id> set <status|model|env> <value>
-       crew task <id> approve
+       crew task <id> approve    (again after changing an approved or blocked one)
        crew task <id> signoff    (from a pending-<env> status)
        crew task <id> sendback   (from blocked)
        crew task <id> block <who> <reason…>   (who: ${BLOCKERS.join('|')})
@@ -173,6 +175,21 @@ const newTask = (cfg, args) => {
   return 0;
 };
 
+// Why the task cannot go on yet: the question it raised has no answer. Null if it can.
+const unanswered = (cfg, task) => {
+  const work = task.meta.work && readWorks(mainRoot(cfg)).find((w) => w.slug === task.meta.work);
+  const open = work ? openRaised(work).find((r) => r.task === task.id) : null;
+  if (!open) return null;
+  const n = work.raised.indexOf(open) + 1;
+  return `its question is unanswered: crew work ${work.slug} answer r${n} "<answer>"`;
+};
+
+const markApproved = (path) => {
+  setField(path, 'status', 'approved');
+  clearField(path, 'blocked');
+  clearField(path, 'blocked-by');
+};
+
 export const run = (cfg, [id, verb, ...rest] = [], input) => {
   if (id === 'new')
     return newTask(
@@ -180,7 +197,7 @@ export const run = (cfg, [id, verb, ...rest] = [], input) => {
       [verb, ...rest].filter((a) => a !== undefined),
     );
   if (!id || !verb) return refuse(USAGE);
-  const task = readTasks(join(cfg.root, cfg.tasksDir)).find((t) => t.id === String(id));
+  const task = findTask(cfg, id);
   if (!task) return refuse(`no task ${id}`);
 
   if (verb === 'set') {
@@ -189,8 +206,13 @@ export const run = (cfg, [id, verb, ...rest] = [], input) => {
     if (wrong) return refuse(wrong);
     setField(task.path, key, value);
   } else if (verb === 'approve') {
-    if (task.meta.status !== 'draft') return refuse(`task is ${task.meta.status}, not draft`);
-    setField(task.path, 'status', 'approved');
+    if (!['draft', 'approved', 'blocked'].includes(task.meta.status))
+      return refuse(`task is ${task.meta.status}, not draft, approved or blocked`);
+    const open = unanswered(cfg, task);
+    if (open) return refuse(open);
+    markApproved(task.path);
+    if (!saveApproved(cfg, task))
+      console.log(`task: ${id} keeps its own copy in its worktree until it finishes`);
     logEvent(cfg, [task.path, 'spec']);
   } else if (verb === 'signoff') {
     const env = statuses(cfg)[task.meta.status]?.pendingEnv;
@@ -199,15 +221,9 @@ export const run = (cfg, [id, verb, ...rest] = [], input) => {
     logEvent(cfg, [task.path, `signoff ${env}`]);
   } else if (verb === 'sendback') {
     if (task.meta.status !== 'blocked') return refuse(`task is ${task.meta.status}, not blocked`);
-    const work = task.meta.work && readWorks(mainRoot(cfg)).find((w) => w.slug === task.meta.work);
-    const open = work ? openRaised(work).find((r) => r.task === task.id) : null;
-    if (open) {
-      const n = work.raised.indexOf(open) + 1;
-      return refuse(`its question is unanswered: crew work ${work.slug} answer r${n} "<answer>"`);
-    }
-    setField(task.path, 'status', 'approved');
-    clearField(task.path, 'blocked');
-    clearField(task.path, 'blocked-by');
+    const open = unanswered(cfg, task);
+    if (open) return refuse(open);
+    markApproved(task.path);
     logEvent(cfg, [task.path, 'sendback']);
   } else if (verb === 'block') {
     const [who, ...words] = rest;
