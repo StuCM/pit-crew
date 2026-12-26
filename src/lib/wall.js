@@ -13,7 +13,7 @@ import {
 } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { declaredFiles } from './task.js';
-import { readLiveTasks } from './worktrees.js';
+import { mainRoot, readLiveTasks } from './worktrees.js';
 
 export const WORK_DIR = join('.claude', 'crew', 'work');
 export const STATE_FILE = join('.claude', 'crew', 'wall.json');
@@ -157,7 +157,7 @@ export const readWorks = (root) => {
 export const snapshot = (cfg) => ({
   project: cfg.project,
   models: cfg.models,
-  works: readWorks(cfg.root),
+  works: readWorks(mainRoot(cfg)),
   tasks: readLiveTasks(cfg).map((task) => taskView(cfg.root, task)),
   state: readState(cfg.root),
 });

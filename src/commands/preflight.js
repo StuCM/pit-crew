@@ -79,7 +79,7 @@ export const findCollisions = (cfg, task) => {
 
   const finished = new Set(
     readTasks(join(mainRoot(cfg), cfg.tasksDir))
-      .filter((other) => other.meta.status === 'done')
+      .filter((other) => ['ready', 'done'].includes(other.meta.status))
       .map((other) => other.meta.branch)
       .filter(Boolean),
   );

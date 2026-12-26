@@ -6,10 +6,11 @@ import { join } from 'node:path';
 import {
   agentsImportGaps,
   briefRestatedValues,
+  run as doctor,
   taskStateLeaks,
   tooOldForMods,
 } from '../src/commands/doctor.js';
-import { sandbox, task, writeTask } from './helpers.js';
+import { config, sandbox, task, writeTask } from './helpers.js';
 
 test('tooOldForMods compares against 2.1.286', () => {
   assert.equal(tooOldForMods('2.1.285 (Claude Code)'), true);
@@ -51,4 +52,22 @@ test('briefRestatedValues flags bare versions and ports only', () => {
   assert.deepEqual(briefRestatedValues('Arches version: see `pyproject.toml`'), []);
   assert.deepEqual(briefRestatedValues('```\narches==8.2.0a13\n```'), []);
   assert.deepEqual(briefRestatedValues('A plain sentence.'), []);
+});
+
+test('a ready task with no gate stamp is named while its branch is here', () => {
+  const root = sandbox();
+  const git = (...args) => execFileSync('git', args, { cwd: root, stdio: 'ignore' });
+  git('init', '-q', '-b', 'main');
+  git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'x');
+  git('branch', 'crew/007-thing');
+  writeTask(root, '007-thing.md', task({ status: 'ready' }));
+  const said = [];
+  const { log, error } = console;
+  console.log = console.error = (line) => said.push(String(line));
+  try {
+    doctor(config(root));
+  } finally {
+    Object.assign(console, { log, error });
+  }
+  assert.match(said.join('\n'), /007-thing\.md is ready with no gate stamp/);
 });

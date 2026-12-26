@@ -5,6 +5,7 @@
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { statuses } from '../lib/config.js';
+import { branchTip } from '../lib/git.js';
 import { findTask } from '../lib/handover.js';
 import { clearField, frontmatter, readTask, readTasks, setField } from '../lib/task.js';
 import { loadSchema, validate } from '../lib/schema.js';
@@ -13,7 +14,7 @@ import { run as logEvent } from './log.js';
 import { run as renderBoard } from './board.js';
 import { templateText } from './init.js';
 import { openRaised, saveWork } from './work.js';
-import { mainRoot, saveApproved } from '../lib/worktrees.js';
+import { branchMerged, DONE_DIR, inFlightCopy, mainRoot, saveApproved } from '../lib/worktrees.js';
 import { readWorks } from '../lib/wall.js';
 
 // Who can stop a task. The pit wall and the board show this beside the
@@ -119,7 +120,7 @@ export const reserveId = (root, tasksDir) => {
     ...numbers(readdirSync(dir)),
     ...readTasks(join(root, tasksDir)).map((t) => Number(t.id) || 0),
     // Filed by crew tidy: finished, but their ids stay taken.
-    ...readTasks(join(root, tasksDir, 'done')).map((t) => Number(t.id) || 0),
+    ...readTasks(join(root, tasksDir, DONE_DIR)).map((t) => Number(t.id) || 0),
   ];
   for (let n = Math.max(0, ...taken) + 1; ; n++) {
     const id = String(n).padStart(3, '0');
@@ -184,6 +185,24 @@ const unanswered = (cfg, task) => {
   return `its question is unanswered: crew work ${work.slug} answer r${n} "<answer>"`;
 };
 
+// Done carries when it became done; any other status has no such date.
+const setStatus = (path, status) => {
+  setField(path, 'status', status);
+  if (status === 'done') setField(path, 'doneAt', new Date().toISOString());
+  else clearField(path, 'doneAt');
+};
+
+// Why the task cannot be called done: crew says that, once its branch is merged. Null if it can.
+const notMerged = (cfg, task) => {
+  const { branch } = task.meta;
+  if (!branchTip(branch, cfg.root) || branchMerged(cfg, task)) return null;
+  return (
+    `${branch} is not merged, or has no work on it. A finished task is \`ready\` ` +
+    `(crew task ${task.id} set status ready), and crew marks it done once it is merged. ` +
+    'If the work was done elsewhere, delete the branch first'
+  );
+};
+
 const markApproved = (path) => {
   setField(path, 'status', 'approved');
   clearField(path, 'blocked');
@@ -199,12 +218,20 @@ export const run = (cfg, [id, verb, ...rest] = [], input) => {
   if (!id || !verb) return refuse(USAGE);
   const task = findTask(cfg, id);
   if (!task) return refuse(`no task ${id}`);
+  if (task.filed) return refuse(`task ${task.id} is done and filed as ${task.file}`);
 
   if (verb === 'set') {
     const [key, value] = rest;
     const wrong = checkField(cfg, key, value);
     if (wrong) return refuse(wrong);
-    setField(task.path, key, value);
+    if (key !== 'status') setField(task.path, key, value);
+    else {
+      const why = value === 'done' ? notMerged(cfg, task) : null;
+      if (why) return refuse(why);
+      setStatus(task.path, value);
+      const copy = value === 'done' && inFlightCopy(cfg, task);
+      if (copy && copy !== task.path) setStatus(copy, value);
+    }
   } else if (verb === 'approve') {
     if (!['draft', 'approved', 'blocked'].includes(task.meta.status))
       return refuse(`task is ${task.meta.status}, not draft, approved or blocked`);
@@ -217,7 +244,12 @@ export const run = (cfg, [id, verb, ...rest] = [], input) => {
   } else if (verb === 'signoff') {
     const env = statuses(cfg)[task.meta.status]?.pendingEnv;
     if (!env) return refuse(`task is ${task.meta.status}, not waiting on an environment`);
-    setField(task.path, 'status', 'done');
+    const status = branchMerged(cfg, task) ? 'done' : 'ready';
+    // A copy left at pending would bring that status back.
+    for (const path of new Set([task.path, inFlightCopy(cfg, task)]))
+      if (path) setStatus(path, status);
+    if (status === 'ready')
+      console.log(`task: ${task.id} is signed off and ready; crew marks it done once it is merged`);
     logEvent(cfg, [task.path, `signoff ${env}`]);
   } else if (verb === 'sendback') {
     if (task.meta.status !== 'blocked') return refuse(`task is ${task.meta.status}, not blocked`);

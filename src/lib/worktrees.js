@@ -1,12 +1,24 @@
 // Worktrees and the tasks in them: which task a worktree holds, whether its
 // branch is merged, and where each task's one file is.
 
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { CONFIG_PATH } from './config.js';
-import { branches, currentBranch, git, gitLines } from './git.js';
+import { branches, branchTip, currentBranch, git, gitLines, isAncestor } from './git.js';
 import { worktrees } from './changes.js';
-import { frontmatter, readTask, readTasks, TASK_FILE } from './task.js';
+import { bookkeeping, frontmatter, readTask, readTasks, TASK_FILE } from './task.js';
+
+/** Where finished task files go: out of every view, still on disk, still holding their ids. */
+export const DONE_DIR = 'done';
 
 export const dirtyFiles = (path) => gitLines(['status', '--porcelain'], path);
 
@@ -17,15 +29,153 @@ export const baseRef = (cfg) =>
     git(['rev-parse', '--verify', '--quiet', ref], cfg.root),
   ) ?? null;
 
-/** Is the ref's work in the base, local or origin: as an ancestor, or squashed, so merging it adds nothing? */
-export const isMerged = (cfg, ref) =>
-  Boolean(ref) &&
-  [cfg.baseBranch, `origin/${cfg.baseBranch}`].some((base) => {
-    if (git(['merge-base', '--is-ancestor', ref, base], cfg.root) !== null) return true;
+/** The base branch's name without its remote, that remote, and its two refs: `baseBranch` may be `origin/x`. */
+export const baseParts = (cfg) => {
+  const { baseBranch, root } = cfg;
+  const remotes = gitLines(['remote'], root);
+  const prefix = branchTip(baseBranch, root)
+    ? null
+    : ['origin', ...remotes].find((name) => baseBranch.startsWith(`${name}/`));
+  const remote = prefix ?? 'origin';
+  const name = prefix ? baseBranch.slice(prefix.length + 1) : baseBranch;
+  const upstream = `refs/remotes/${remote}/${name}`;
+  const hasRemote =
+    remotes.includes(remote) || git(['rev-parse', '--verify', '--quiet', upstream], root) !== null;
+  return { name, remote, hasRemote, local: `refs/heads/${name}`, upstream };
+};
+
+/** Bring origin's base branch up to date. Any failure is ignored: the next sweep asks again. */
+export const fetchBase = (cfg) => {
+  const { name, remote, hasRemote } = baseParts(cfg);
+  if (!hasRemote) return;
+  git(['fetch', '--quiet', remote, name], cfg.root, {
+    timeout: 20_000,
+    // Nobody is there to answer a password window either.
+    env: { GIT_ASKPASS: '', SSH_ASKPASS_REQUIRE: 'never' },
+  });
+};
+
+/** Is the ref's work in the base: as an ancestor, or squashed, so merging it adds nothing? `land` says which base counts. */
+export const isMerged = (cfg, ref) => {
+  if (!ref) return false;
+  const { hasRemote, local, upstream } = baseParts(cfg);
+  const bases = cfg.land !== 'merge' && hasRemote ? [upstream] : [local, upstream];
+  return bases.some((base) => {
+    if (isAncestor(ref, base, cfg.root)) return true;
+    // Commits that cancel out would also add nothing, and nobody merged them.
+    if (git(['diff', '--quiet', `${base}...${ref}`], cfg.root) !== null) return false;
     // A conflict or a missing ref exits non-zero, and reads as not merged.
     const result = git(['merge-tree', '--write-tree', base, ref], cfg.root)?.split('\n')[0];
     return Boolean(result) && result === git(['rev-parse', `${base}^{tree}`], cfg.root)?.trim();
   });
+};
+
+/** Is this commit already in the base, local or origin's, whatever `land` says? */
+export const inBase = (cfg, sha) => {
+  const { local, upstream } = baseParts(cfg);
+  return [local, upstream].some((base) => isAncestor(sha, base, cfg.root));
+};
+
+/** A pull request as GitHub has it, or null when gh cannot say. */
+export const readPr = (cfg, url) => {
+  try {
+    const out = execFileSync('gh', ['pr', 'view', url, '--json', 'state,baseRefName,headRefOid'], {
+      cwd: cfg.root,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 20_000,
+    });
+    return JSON.parse(out);
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Is this commit of the task's merged: true, false, or null when only its pull
+ * request could say and it did not. Git alone misses a squash merge once later
+ * commits touch the same lines.
+ */
+const mergeState = (cfg, task, sha, pr) => {
+  if (isMerged(cfg, sha)) return true;
+  if (!/^https:\/\/\S+\/pull\/\d+/.test(task.meta.url ?? '')) return false;
+  const found = pr(cfg, task.meta.url);
+  if (!found) return null;
+  if (found.state !== 'MERGED' || found.baseRefName !== baseParts(cfg).name) return false;
+  if (git(['cat-file', '-e', `${found.headRefOid}^{commit}`], cfg.root) === null) return null;
+  return isAncestor(sha, found.headRefOid, cfg.root);
+};
+
+/** Files that changed between the gate's stamp and `tip`, bookkeeping aside; null if git cannot compare them. */
+export const unprovedFiles = (cfg, task, tip) => {
+  const out = git(['diff', '--name-only', `${task.meta.gateSha}..${tip}`], cfg.root);
+  if (out === null) return null;
+  const allowed = bookkeeping(cfg, { file: join(cfg.tasksDir, basename(task.file)) });
+  return out.split('\n').filter((file) => file && !allowed.includes(file));
+};
+
+const hasCommitsSince = (cfg, start, sha) =>
+  gitLines(['rev-list', '-1', `${start}..${sha}`], cfg.root).length > 0;
+
+// Git cannot tell a branch with no commits from one fast-forwarded into the base.
+const hasOwnWork = (cfg, task, sha) => {
+  if (task.meta.startSha) return hasCommitsSince(cfg, task.meta.startSha, sha);
+  const { local, upstream } = baseParts(cfg);
+  return ![local, upstream].some((base) =>
+    gitLines(['rev-list', '--first-parent', base], cfg.root).includes(sha),
+  );
+};
+
+/**
+ * Is it certain that what the gate passed is merged? The sweep deletes a
+ * worktree on this, so anything unclear is a no. It judges the stamp, not the
+ * branch: that may be deleted already, or have no work on it yet.
+ */
+export const landed = (cfg, task, pr = readPr) => {
+  const { gate, gateSha, branch } = task.meta;
+  if (gate !== 'pass' || !gateSha) return false;
+  const sha = git(['rev-parse', '--verify', '--quiet', `${gateSha}^{commit}`], cfg.root)?.trim();
+  if (!sha) return false;
+  const tip = branchTip(branch, cfg.root);
+  if (tip && unprovedFiles(cfg, task, tip)?.length !== 0) return false;
+  return hasOwnWork(cfg, task, sha) && mergeState(cfg, task, sha, pr) === true;
+};
+
+/** Is the task's branch merged: true, false, or null when that is unclear. For a deleted branch, its stamp answers. */
+export const branchMerged = (cfg, task, pr = readPr) => {
+  const { branch, gateSha, startSha } = task.meta;
+  const sha = branchTip(branch, cfg.root) ?? gateSha;
+  // No branch and no stamp: it was done without a worker.
+  if (!sha) return true;
+  if (startSha && !hasCommitsSince(cfg, startSha, sha)) return null;
+  return mergeState(cfg, task, sha, pr);
+};
+
+// In the works' folder because every project already ignores that.
+const LOCK_FILE = join('.claude', 'crew', 'work', 'tidy.lock');
+const LOCK_STALE = 10 * 60_000;
+
+/**
+ * Take the lock that settling, removing, filing and landing share. Returns the
+ * function that releases it, or null while something else holds it.
+ */
+export const takeLock = (root) => {
+  const path = join(root, LOCK_FILE);
+  mkdirSync(dirname(path), { recursive: true });
+  // shortcut: two runs finding the same stale lock in the same instant could both take it;
+  // every step re-checks before it changes anything. Use an OS lock if that stops being true.
+  const age = Date.now() - (statSync(path, { throwIfNoEntry: false })?.mtimeMs ?? Date.now());
+  if (age > LOCK_STALE) rmSync(path, { force: true });
+  try {
+    writeFileSync(path, `${process.pid}\n`, { flag: 'wx' });
+  } catch (error) {
+    if (error.code === 'EEXIST') return null;
+    throw error;
+  }
+  return () => {
+    if (readText(path) === `${process.pid}\n`) rmSync(path, { force: true });
+  };
+};
 
 /** The name worktrees are prefixed with: the project, else the folder. */
 const projectName = (cfg) =>
@@ -209,7 +359,7 @@ export const saveApproved = (cfg, task) => {
   return true;
 };
 
-/** Every task from the main checkout, with a worktree's own copy winning while it has one. */
+/** Every task from the main checkout, with a worktree's own copy winning while it has one; `copy` is that file. */
 export const readLiveTasks = (config) => {
   const cfg = { ...config, home: mainRoot(config) };
   const trees = taskTrees(cfg);
@@ -218,6 +368,6 @@ export const readLiveTasks = (config) => {
     if (!local.includes(task.meta.branch)) return task;
     const copy = inFlightCopy(cfg, task, trees);
     const text = copy && readText(copy);
-    return text ? withText(task, text) : task;
+    return text ? Object.assign(withText(task, text), { copy }) : task;
   });
 };

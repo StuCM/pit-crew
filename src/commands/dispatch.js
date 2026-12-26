@@ -5,7 +5,7 @@ import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { worktrees } from '../lib/changes.js';
 import { CONFIG_PATH } from '../lib/config.js';
-import { git } from '../lib/git.js';
+import { git, headSha } from '../lib/git.js';
 import { branchFor, briefFor, cardFor, findTask, modelFor } from '../lib/handover.js';
 import { setField } from '../lib/task.js';
 import {
@@ -63,7 +63,7 @@ export const dispatch = (config, task, { force = false } = {}) => {
   if (!force && pilot) {
     return {
       ok: false,
-      reason: `${pilot.id} pilots ${work.slug} and is ${pilot.meta.status}: the rest wait until it is done`,
+      reason: `${pilot.id} pilots ${work.slug} and is ${pilot.meta.status}: the rest wait until it is ready`,
     };
   }
 
@@ -72,6 +72,7 @@ export const dispatch = (config, task, { force = false } = {}) => {
   const path = worktreePath(cfg, task);
   const existing = worktrees(cfg.root).find((tree) => tree.branch === branch);
 
+  let startSha = null;
   if (!existing) {
     if (existsSync(path)) {
       return { ok: false, reason: `${path} already exists and is not this task's worktree` };
@@ -87,6 +88,7 @@ export const dispatch = (config, task, { force = false } = {}) => {
       cfg.root,
     );
     if (added === null) return { ok: false, reason: `git worktree add ${path} failed` };
+    if (!hasBranch) startSha = headSha(path);
   }
   const tree = existing?.path ?? path;
   // Not when the person has the branch in the home or in git's main checkout: those are nobody's worktree.
@@ -107,6 +109,7 @@ export const dispatch = (config, task, { force = false } = {}) => {
 
   if (!readApproved(cfg, task)) saveApproved(cfg, task);
   setField(task.path, 'status', 'building');
+  if (startSha) setField(task.path, 'startSha', startSha);
 
   quietly(() => {
     board(cfg, []);

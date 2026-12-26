@@ -2,24 +2,36 @@
 // argument means, where its worktree goes, and the brief its session starts
 // with, so the brief does not depend on which route started the session.
 
+import { existsSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { readTask, readTasks, TASK_FILE } from './task.js';
-import { inFlightCopy, mainRoot, taskPath } from './worktrees.js';
+import { DONE_DIR, inFlightCopy, mainRoot, taskPath } from './worktrees.js';
 
-/** A task by id (`7`, `007`), file name or path, read from its one file whichever checkout asks. Null if none. */
+/**
+ * A task by id (`7`, `007`), file name or path, read from its one file whichever checkout asks.
+ * One filed as done has `filed: true`: it can be read, and nothing may change it. Null if none.
+ */
 export const findTask = (cfg, arg) => {
   if (arg == null || arg === '') return null;
   const text = String(arg);
   const main = mainRoot(cfg);
   // `file` stays relative to the tasks folder's own checkout: git pathspecs are built from it.
-  const load = (name) => readTask(taskPath(cfg, name), join(cfg.tasksDir, name));
+  const load = (name) => {
+    const path = taskPath(cfg, name);
+    const filed = join(main, cfg.tasksDir, DONE_DIR, name);
+    if (existsSync(path) || !existsSync(filed)) return readTask(path, join(cfg.tasksDir, name));
+    return { ...readTask(filed, join(cfg.tasksDir, DONE_DIR, name)), filed: true };
+  };
   if (/^\d+$/.test(text)) {
     const id = text.padStart(3, '0');
-    const found = readTasks(join(main, cfg.tasksDir)).find((task) => task.id === id);
+    const withId = (dir) => readTasks(dir).find((task) => task.id === id);
+    const found = withId(join(main, cfg.tasksDir)) ?? withId(join(main, cfg.tasksDir, DONE_DIR));
     return found ? load(found.file) : null;
   }
   const path = resolve(cfg.root, text);
-  const inTasks = [cfg.root, main].some((root) => dirname(path) === resolve(root, cfg.tasksDir));
+  const inTasks = [cfg.root, main].some((root) =>
+    [resolve(root, cfg.tasksDir), resolve(root, cfg.tasksDir, DONE_DIR)].includes(dirname(path)),
+  );
   try {
     if (inTasks || TASK_FILE.test(text)) return load(basename(path));
     const file = relative(cfg.root, path);

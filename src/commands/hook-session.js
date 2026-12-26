@@ -17,7 +17,7 @@ import { isMainCheckout } from '../lib/changes.js';
 import { git } from '../lib/git.js';
 import { digestData, digestText, workText } from './digest.js';
 import { readClaim } from './orchestrator.js';
-import { ledBy } from './work.js';
+import { ledBy, mainRoot } from './work.js';
 
 export const CONTEXT = [
   'This repository uses crew (.claude/crew.config.json).',
@@ -133,6 +133,6 @@ export const run = (cfg, _args, id = null, source = null, sweep = startSweep) =>
       hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext },
     })}\n`,
   );
-  if (source === 'startup' && inMain) sweep(cfg.root);
+  if (source === 'startup' && inMain) sweep(mainRoot(cfg));
   return 0;
 };

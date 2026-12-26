@@ -13,13 +13,14 @@ const QUIET = ['ignore', 'pipe', 'ignore'];
 const NO_PROMPT = { ...process.env, GIT_TERMINAL_PROMPT: '0' };
 
 /** Run git and return stdout, or null if it failed. Never throws. */
-export const git = (args, cwd) => {
+export const git = (args, cwd, { timeout, env } = {}) => {
   try {
     return execFileSync('git', args, {
       cwd,
       encoding: 'utf8',
       stdio: QUIET,
-      env: NO_PROMPT,
+      env: { ...NO_PROMPT, ...env },
+      timeout,
       maxBuffer: 64 << 20,
     });
   } catch {
@@ -64,6 +65,13 @@ export const headSha = (cwd) => {
   const out = git(['rev-parse', 'HEAD'], cwd);
   return out ? out.trim() : '';
 };
+
+/** Is commit `a` in the history of `b`? False when either is missing. */
+export const isAncestor = (a, b, cwd) => git(['merge-base', '--is-ancestor', a, b], cwd) !== null;
+
+/** The commit a local branch is on, or null if there is no such branch. */
+export const branchTip = (branch, cwd) =>
+  git(['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], cwd)?.trim() || null;
 
 /** True if the work tree has no uncommitted change to a tracked file. */
 export const isClean = (cwd) => gitLines(['status', '--porcelain'], cwd).length === 0;

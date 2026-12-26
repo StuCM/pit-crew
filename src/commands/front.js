@@ -43,7 +43,7 @@ export const frontData = (cfg, now = new Date()) => {
   const tasks = readLiveTasks(cfg);
   const parked = readParked(mainRoot(cfg));
   const since = new Date(now.getTime() - RECENT_DAYS * 86400000).toISOString();
-  const works = readWorks(cfg.root);
+  const works = readWorks(mainRoot(cfg));
 
   const detail = (slug) => {
     const work = works.find((w) => w.slug === slug);
@@ -91,7 +91,8 @@ export const frontData = (cfg, now = new Date()) => {
 
   const recent = [
     ...readLog(cfg)
-      .filter((e) => e.at >= since)
+      // Filing is housekeeping, and a first sweep can file hundreds at once.
+      .filter((e) => e.at >= since && !e.filed)
       .map((e) => ({ at: e.at, what: `${e.event}: task ${e.id}${e.slug ? ` ${e.slug}` : ''}` })),
     ...works.flatMap((w) =>
       list(w.decisions)

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { dispatch } from '../src/commands/dispatch.js';
 import { findTask } from '../src/lib/handover.js';
@@ -212,7 +212,7 @@ test('a reviewer question raised in a worktree reaches the main work file and ho
   assert.equal(crew(root, 'task', '007', 'sendback').status, 0);
 });
 
-test('a pilot holds the rest of its group until it is done', () => {
+test('a pilot holds the rest of its group until it is ready', () => {
   const { root, cfg } = fixture();
   writeFileSync(
     join(root, '.claude', 'tasks', '007-thing.md'),
@@ -233,6 +233,55 @@ test('a pilot holds the rest of its group until it is done', () => {
   assert.equal(held.ok, false);
   assert.match(held.reason, /007 pilots smm and is building/);
 
-  writeFileSync(join(root, '.claude', 'tasks', '007-thing.md'), withWork(task({ status: 'done' })));
+  writeFileSync(
+    join(root, '.claude', 'tasks', '007-thing.md'),
+    withWork(task({ status: 'ready' })),
+  );
   assert.equal(dispatch(cfg, findTask(cfg, '8')).ok, true);
+});
+
+test('dispatch records the commit a new branch starts at, and keeps it when the branch is reused', () => {
+  const { root, file } = fixture();
+  const start = sh(root, 'rev-parse', 'main');
+  assert.equal(crew(root, 'dispatch', '7').status, 0);
+  const startSha = () => /^startSha: (.+)$/m.exec(readFileSync(file, 'utf8'))[1];
+  assert.equal(startSha(), start);
+  const tree = join(root, 'p-007');
+  writeFileSync(join(tree, 'src', 'a.ts'), 'two\n');
+  sh(tree, 'commit', '-qam', 'feat: two');
+  assert.equal(crew(root, 'task', '7', 'set', 'status', 'approved').status, 0);
+  assert.equal(crew(root, 'dispatch', '7').status, 0);
+  assert.equal(startSha(), start);
+});
+
+test('a filed task is read by id, name and path, and no command changes it', () => {
+  const { root, cfg, file } = fixture({ status: 'done' });
+  const done = join(root, '.claude', 'tasks', 'done');
+  mkdirSync(done);
+  const filed = join(done, '007-thing.md');
+  writeFileSync(filed, readFileSync(file, 'utf8'));
+  rmSync(file);
+  const before = readFileSync(filed, 'utf8');
+  for (const name of ['7', '007-thing.md', '.claude/tasks/007-thing.md', filed]) {
+    const found = findTask(cfg, name);
+    assert.equal(found?.path, filed, name);
+    assert.equal(found.filed, true, name);
+  }
+  for (const args of [
+    ['task', '7', 'set', 'status', 'ready'],
+    ['task', '7', 'set', 'model', 'opus'],
+    ['task', '7', 'approve'],
+    ['task', filed, 'block', 'person', 'no'],
+    ['gate', '7'],
+    ['review', '7'],
+    ['dispatch', '7'],
+  ]) {
+    const got = crew(root, ...args);
+    assert.notEqual(got.status, 0, args.join(' '));
+    assert.equal(readFileSync(filed, 'utf8'), before, args.join(' '));
+  }
+  assert.match(
+    crew(root, 'task', '7', 'approve').stderr,
+    /done and filed as .*done\/007-thing\.md/,
+  );
 });

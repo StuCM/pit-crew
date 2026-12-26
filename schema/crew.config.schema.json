@@ -11,6 +11,8 @@
     "project": { "type": "string", "description": "Human name, used on the board and in the graph." },
     "graphProject": { "type": ["string", "null"], "description": "Project node name in the memory graph. Defaults to project." },
     "baseBranch": { "type": "string", "default": "main" },
+    "land": { "enum": ["pr", "merge"], "default": "pr", "description": "How work reaches the base branch. pr: a task is merged once origin's base branch has it. merge: the local base branch counts too." },
+    "archiveAfterDays": { "type": "integer", "minimum": 0, "default": 7, "description": "Days a done task stays on the board before it is filed under tasksDir/done/. 0 files it at once." },
     "branchPrefix": { "type": "string", "default": "crew/", "description": "Task branches are <branchPrefix><id>-<slug>." },
     "worktreeDir": { "type": "string", "default": "..", "description": "Where /crew-run puts each task's worktree." },
     "tasksDir": { "type": "string", "default": ".claude/tasks" },

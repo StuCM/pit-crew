@@ -103,7 +103,7 @@ export const crewAnswer = (cfg, question) => {
     /\bwhere does (.+?) stand\??$/.exec(q) ??
     /\bstatus of (.+?)\??$/.exec(q);
   if (where) {
-    const works = readWorks(cfg.root);
+    const works = readWorks(mainRoot(cfg));
     const work = findWork(works, where[1]);
     if (!work) return null;
     return {

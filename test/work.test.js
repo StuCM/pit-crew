@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   currentDecisions,
@@ -312,4 +312,15 @@ test('write creates and replaces the work file, and refuses bad input without wr
   assert.match(write('fresh', '{nope').err[0], /not JSON/);
   assert.equal(write('fresh', JSON.stringify({ title: 7 })).code, 1);
   assert.equal(JSON.parse(readFileSync(file, 'utf8')).title, 'Second');
+});
+
+test("a work's card still shows its tasks once they are filed", () => {
+  const { root, cfg, paths } = setup({ order: ['024', '025', '026'] });
+  mkdirSync(join(root, '.claude', 'tasks', 'done'));
+  writeFileSync(join(root, '.claude', 'tasks', 'done', '024-a.md'), spec('024', 'done'));
+  rmSync(paths[0]);
+  const { out } = call(cfg, ['smm']);
+  const at = (text) => out.findIndex((l) => l.includes(text));
+  assert.ok(at('024  done') > 0, out.join('\n'));
+  assert.ok(at('024  done') < at('025  draft'));
 });

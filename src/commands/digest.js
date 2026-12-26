@@ -59,7 +59,7 @@ export const digestData = (cfg, now = new Date()) => {
   };
 
   // Newest first by the dates the work files record, not by file times.
-  const open = readWorks(cfg.root)
+  const open = readWorks(mainRoot(cfg))
     .filter(isOpen)
     .map((work) => ({ work, active: lastActive(work) ?? '' }))
     .sort((a, b) => b.active.localeCompare(a.active));
@@ -313,7 +313,7 @@ export const workText = (cfg, work) => {
 export const run = (cfg, args = []) => {
   const slug = args.find((a) => !a.startsWith('--'));
   if (slug) {
-    const work = readWorks(cfg.root).find((w) => w.slug === slug);
+    const work = readWorks(mainRoot(cfg)).find((w) => w.slug === slug);
     if (!work) {
       console.error(`digest: no work called ${slug} (crew work lists them)`);
       return 1;
