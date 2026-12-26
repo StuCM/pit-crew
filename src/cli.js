@@ -43,7 +43,8 @@ const USAGE = `crew — a task loop for agents
   crew front --json|--html <file>   the front door: what needs you, with an action on each
   crew ask "<question>"     ask the project: crew's state, then the graph, then a read-only agent
   crew open <id>            the task's worktree, on its branch, in your editor (ide)
-  crew tidy [--dry-run]     remove merged worktrees and branches, close finished work, file done tasks
+  crew tidy [--dry-run]     remove finished tasks' worktrees and branches, close finished work, file done tasks
+                            (--worktrees: only the first part, as a chat starting does)
   crew changes <id|slug>    what a task or group changed, from git (--commit, --file, --grep)
   crew suggest <id> <path> <line|-> <note>   a change for crew fix to fold into its commit
   crew preview <id|group <slug>|main>   the one running preview shows this (init, status, keep, drop)
