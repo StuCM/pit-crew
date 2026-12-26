@@ -21,8 +21,10 @@ the board.
 the card's order (`crew work <slug>` lists them).
 
 - **With a pilot** (`★ pilot` on the card): dispatch the pilot alone. When
-  it reaches `ready`, or `pending-<env>`, stop and ask the person to look at it
-  before the rest go: the pilot exists so a wrong approach costs one task.
+  it reaches `ready`, or `pending-<env>`, run `crew land <id>`, which frees its
+  branch and no more. Give the person the `git switch` line and ask them to look
+  before the rest go: the pilot exists so a wrong approach costs one task. On
+  their go, `crew land <id> <the project's land setting>`.
   Dispatch refuses the others until the pilot is `ready`. Do not pass `--force`
   to get round it unless the person says so.
 - **Without one**: dispatch them in order, each through the steps below,
@@ -84,13 +86,13 @@ on a rename, or the cheap one on the code that must not be wrong.
 
 **Run it as a background Agent.** Workers are not meant to be intercepted:
 the spec is the brief, the gate and the reviewer are the checks, and the
-person steps in at the merge. Spawn the Agent tool with `run_in_background:
+person sees the result once it has landed. Spawn the Agent tool with `run_in_background:
 true`, `model` set to the task's `model`, and this prompt — `brief`, then
 three lines, nothing else:
 
 ```
 <brief>
-Your worktree is <worktree>. Your shell starts elsewhere: run every command as `cd <worktree> && ...` and use absolute paths under it for every Read, Edit and Write. Edits in it outside the task's `files:` are refused, as are push, merge and approve.
+Your worktree is <worktree>. Your shell starts elsewhere: run every command as `cd <worktree> && ...` and use absolute paths under it for every Read, Edit and Write. Edits in it outside the task's `files:` are refused, as are push, merge, land and approve.
 Spawn crew-reviewer in the foreground and wait for its verdict. Do not hand back with a round open.
 Change the task file only with `crew task <id> set|edit|block` and `crew review`. Finish with `git switch --detach`.
 ```
@@ -124,11 +126,20 @@ asks where things stand, or when a session reports back.
 The task file's `status:` tells you what happened:
 
 - `review` → still going. Leave it.
-- `ready` → the gate and review passed; it waits to be merged. Go to
-  `/crew:crew-close`.
+- `ready` → the gate and review passed. Run `crew land <id>` at once, without
+  asking: the project's `land` setting is the answer. It opens a pull request,
+  leaves the branch or merges, and removes the worktree. Tell the person in a
+  line or two what happened, with the PR's link or the `git switch` it prints.
+  If it stopped, lead with its reason. Then record what was learnt:
+  `/crew:crew-close`, step 4.
+  **If the worker departed from the card** (its notes say the spec was wrong,
+  or it built something the card does not say), run `crew land <id> branch`
+  instead, say what differs, and ask.
 - `done` → it is merged. Crew sets this itself; nothing to do.
-- `pending-<env>` → code-complete, and only that environment can prove it. Tell
-  the user what to check. The loop cannot clear this and must not pretend to.
+- `pending-<env>` → code-complete, and only that environment can prove it. Run
+  `crew land <id>` here too: it frees the branch, or opens a draft pull request
+  where the project sets `draftUnchecked`. Tell the user what to check, and how
+  to get it (the `git switch` it prints). The loop cannot clear this and must not pretend to.
 - `blocked` → its `blocked-by:` says who stopped it and `blocked:` says why,
   in one line. Lead with that line, then the detail from **Review rounds**,
   and let the user settle it. Do not spawn another round to break the tie.
