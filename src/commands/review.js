@@ -20,6 +20,10 @@ export const run = (cfg, [taskArg]) => {
     console.error(`review: no task "${taskArg}"`);
     return 2;
   }
+  if (task.filed) {
+    console.error(`review: task ${task.id} is done and filed as ${task.file}`);
+    return 1;
+  }
   const rounds = Number(task.meta.rounds || 0);
 
   if (rounds >= cfg.reviewRounds) {
