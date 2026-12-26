@@ -16,15 +16,21 @@ export const baseRef = (cfg) =>
     git(['rev-parse', '--verify', '--quiet', ref], cfg.root),
   ) ?? null;
 
-export const isMerged = (cfg, base, ref) =>
-  Boolean(base && ref) && git(['merge-base', '--is-ancestor', ref, base], cfg.root) !== null;
+/** Is the ref's work in the base, local or origin: as an ancestor, or squashed, so merging it adds nothing? */
+export const isMerged = (cfg, ref) =>
+  Boolean(ref) &&
+  [cfg.baseBranch, `origin/${cfg.baseBranch}`].some((base) => {
+    if (git(['merge-base', '--is-ancestor', ref, base], cfg.root) !== null) return true;
+    // A conflict or a missing ref exits non-zero, and reads as not merged.
+    const result = git(['merge-tree', '--write-tree', base, ref], cfg.root)?.split('\n')[0];
+    return Boolean(result) && result === git(['rev-parse', `${base}^{tree}`], cfg.root)?.trim();
+  });
 
 export const taskFor = (cfg, tasks, tree) =>
-  tasks.find(
-    (t) =>
-      (tree.branch && t.meta.branch === tree.branch) ||
-      resolve(cfg.root, cfg.worktreeDir, `${cfg.project}-${t.id}`) === tree.path,
-  ) ?? null;
+  // Branch before folder name: a task's folder can be reused for another task's branch.
+  tasks.find((t) => tree.branch && t.meta.branch === tree.branch) ??
+  tasks.find((t) => resolve(cfg.root, cfg.worktreeDir, `${cfg.project}-${t.id}`) === tree.path) ??
+  null;
 
 const readText = (path) => {
   try {
@@ -44,7 +50,6 @@ const withText = (task, text) => ({
 /** The tasks as workers have left them: the worktree copy, else an unmerged task's own branch, over the main checkout's. */
 export const readLiveTasks = (cfg) => {
   const tasks = readTasks(join(cfg.root, cfg.tasksDir));
-  const base = baseRef(cfg);
   const local = branches(cfg.root);
   const trees = worktrees(cfg.root);
   return tasks.map((task) => {
@@ -56,7 +61,7 @@ export const readLiveTasks = (cfg) => {
     // counts as merged while its worktree copy already says building.
     const edited = tree && !isGone(tree) && readText(join(tree.path, rel));
     if (edited) return withText(task, edited);
-    if (isMerged(cfg, base, branch)) return task;
+    if (isMerged(cfg, branch)) return task;
     const text = git(['show', `${branch}:${rel}`], cfg.root);
     return text ? withText(task, text) : task;
   });

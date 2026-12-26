@@ -1,20 +1,29 @@
 // Close finished work off, so the board, the pit wall and the digest show
-// only what is still moving. crew-close runs it after a merge; run it by hand
-// whenever the digest says there is tidying to do.
+// only what is still moving. crew-close runs it after a merge, and a chat
+// starting in the main checkout runs the worktree part (--worktrees).
 //
-// Nothing unmerged or uncommitted is touched. A worktree is removed only when
-// it is clean and its commits are in the base branch; a branch is deleted only
-// with `git branch -d`, which refuses an unmerged one itself.
+// A worktree is removed only when its task is finished, its work is in the
+// base branch, nothing is uncommitted and it is not locked. A merged branch is
+// deleted with `git branch -d`; a finished task's squash-merged one needs
+// `-D`, so its sha is logged first.
 //
 // There is no hook for a chat being archived, so this cannot run then. It
 // names the chats whose work is finished instead, for the person to archive.
 
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync } from 'node:fs';
-import { join } from 'node:path';
+import {
+  appendFileSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+} from 'node:fs';
+import { basename, dirname, join, relative } from 'node:path';
 import { statuses } from '../lib/config.js';
 import { branches, git, gitLines } from '../lib/git.js';
 import { worktrees } from '../lib/changes.js';
-import { readTasks } from '../lib/task.js';
+import { previewConfig } from '../lib/preview.js';
+import { readTasks, setField } from '../lib/task.js';
 import { readWorks } from '../lib/wall.js';
 import { baseRef, dirtyFiles, isGone, isMerged, readLiveTasks, taskFor } from '../lib/worktrees.js';
 import { mainRoot, saveWork } from './work.js';
@@ -24,30 +33,87 @@ export const DONE_DIR = 'done';
 
 const terminal = (cfg, task) => Boolean(statuses(cfg)[task.meta.status]?.terminal);
 
-/** Task branches whose commits are all in the base branch. */
-const mergedTaskBranches = (cfg, base) =>
-  base
-    ? gitLines(['branch', '--merged', base, '--format=%(refname:short)'], cfg.root).filter((b) =>
-        b.startsWith(cfg.branchPrefix),
-      )
-    : [];
+/** What a sweep would remove and what it leaves: `run` does it, `untidy` counts it. */
+const survey = (cfg) => {
+  // A signoff is written to main's copy only, so a finished status there beats the worker's.
+  const onMain = readTasks(join(cfg.root, cfg.tasksDir)).filter((t) => terminal(cfg, t));
+  const signedOff = new Map(onMain.map((t) => [t.file, t.meta.status]));
+  const live = readLiveTasks(cfg);
+  for (const task of live) task.meta.status = signedOff.get(task.file) ?? task.meta.status;
+  const tasks = [...live, ...readTasks(join(cfg.root, cfg.tasksDir, DONE_DIR))];
+  const local = new Set(branches(cfg.root));
+  const preview = previewConfig(cfg)?.dir;
+  const [main, ...trees] = worktrees(cfg.root);
+  const gone = [];
+  const finished = [];
+  const pending = [];
+  const kept = [];
+  const spare = [];
+  const held = new Set([main?.branch]);
+
+  for (const tree of trees) {
+    if (isGone(tree)) {
+      if (tree.locked) held.add(tree.branch);
+      else gone.push(tree);
+      continue;
+    }
+    // A task's folder reused for another branch is no longer that task's tree.
+    const found = taskFor(cfg, tasks, tree);
+    const task = found && (!tree.branch || tree.branch === found.meta.branch) ? found : null;
+    const refs = [tree.branch ?? tree.head];
+    if (task && local.has(task.meta.branch)) refs.push(task.meta.branch);
+    // A just-dispatched branch has no commits and so counts as merged: the status protects it.
+    const waiting = Boolean(task && statuses(cfg)[task.meta.status]?.pendingEnv);
+    const over =
+      (!task || waiting || terminal(cfg, task)) && refs.every((ref) => isMerged(cfg, ref));
+    const dirty = over ? dirtyFiles(tree.path) : [];
+    // Signoff reads main's copy, so a waiting task's must get there while its tree stays.
+    if (waiting) {
+      if (over && !dirty.length) pending.push({ tree, task });
+      held.add(tree.branch ?? task.meta.branch);
+      continue;
+    }
+    if (over && !dirty.length && !tree.locked) {
+      if (task) {
+        finished.push({ tree, task });
+        continue;
+      }
+      if (tree.path !== preview) spare.push(tree);
+    } else if (over && task) {
+      const why = dirty.length ? `${dirty.length} uncommitted change(s) — look first` : 'locked';
+      kept.push(`${tree.path}: merged, but ${why}`);
+    }
+    // A detached tree still holds its task's branch: the live status is read from the two together.
+    held.add(tree.branch ?? task?.meta.branch);
+  }
+
+  const merged = [...local].filter((b) => b.startsWith(cfg.branchPrefix) && isMerged(cfg, b));
+  const deletable = merged.filter((branch) => {
+    if (held.has(branch)) return false;
+    const owner = tasks.find((t) => t.meta.branch === branch);
+    if (owner) return terminal(cfg, owner);
+    // No task, so no -D: count only what -d will take.
+    return git(['merge-base', '--is-ancestor', branch, 'HEAD'], cfg.root) !== null;
+  });
+  return { tasks, gone, finished, pending, kept, spare, merged, deletable };
+};
 
 /** What tidy would do, without doing it: the digest reads this. */
-export const untidy = (cfg) => {
-  const base = baseRef(cfg);
-  const merged = mergedTaskBranches(cfg, base);
-  const trees = worktrees(cfg.root).slice(1);
-  const held = new Set(trees.map((t) => t.branch).filter(Boolean));
-  const tasks = readTasks(join(cfg.root, cfg.tasksDir));
+export const untidy = (config) => {
+  const cfg = { ...config, root: mainRoot(config) };
+  const { gone, finished, merged, deletable } = survey(cfg);
+  // Removing a tree brings the worker's copy of its task over first.
+  const moved = new Map(finished.map(({ task }) => [task.file, task]));
   const local = new Set(branches(cfg.root));
   return {
-    worktrees: trees.filter(
-      (t) => isGone(t) || (isMerged(cfg, base, t.branch ?? t.head) && !dirtyFiles(t.path).length),
-    ).length,
-    branches: merged.filter((b) => !held.has(b)).length,
-    tasks: tasks.filter(
-      (t) => terminal(cfg, t) && !(local.has(t.meta.branch) && !merged.includes(t.meta.branch)),
-    ).length,
+    worktrees: gone.length + finished.length,
+    branches: deletable.length,
+    tasks: readTasks(join(cfg.root, cfg.tasksDir)).filter((main) => {
+      const task = moved.get(main.file) ?? main;
+      return (
+        terminal(cfg, task) && !(local.has(task.meta.branch) && !merged.includes(task.meta.branch))
+      );
+    }).length,
   };
 };
 
@@ -61,68 +127,90 @@ export const untidyLine = (counts) => {
   return parts.length ? `  Tidy: ${parts.join(', ')} — crew tidy` : null;
 };
 
-export const run = (cfg, args = []) => {
+// The front page reads an id off every log line, so a removal with no task goes by its name.
+const record = (cfg, task, entry) => {
+  const file = join(cfg.root, cfg.log);
+  mkdirSync(dirname(file), { recursive: true });
+  const id = task?.id ?? basename(entry.branch ?? entry.worktree);
+  const line = { at: new Date().toISOString(), event: 'tidy', id, slug: task?.meta.slug };
+  appendFileSync(file, `${JSON.stringify({ ...line, ...entry })}\n`);
+};
+
+export const run = (config, args = []) => {
   const dry = args.includes('--dry-run');
+  const sweepOnly = args.includes('--worktrees');
   const say = (line) => console.log(`${dry ? 'would ' : ''}${line}`);
-  const root = mainRoot(cfg);
-  const base = baseRef(cfg);
-  if (!base) {
+  const root = mainRoot(config);
+  const cfg = { ...config, root };
+  if (!baseRef(cfg)) {
     console.error(`tidy: no ${cfg.baseBranch} branch here, so nothing can be called merged`);
     return 1;
   }
-  const live = readLiveTasks(cfg);
-  const kept = [];
-  const removed = new Set();
+  const { tasks: known, gone, finished, pending, kept, spare, merged, deletable } = survey(cfg);
 
-  // 1. Worktrees whose work is merged and committed.
-  let pruned = false;
-  for (const tree of worktrees(cfg.root).slice(1)) {
-    if (isGone(tree)) {
-      pruned = true;
-      continue;
-    }
-    const task = taskFor(cfg, live, tree);
-    if (!isMerged(cfg, base, tree.branch ?? tree.head)) continue;
-    const dirty = dirtyFiles(tree.path);
-    if (dirty.length) {
-      kept.push(`${tree.path}: merged, but ${dirty.length} uncommitted change(s) — look first`);
-      continue;
-    }
-    // The worker's copy of the task file has its final status and notes, and is never committed.
-    if (task) {
-      const rel = join(cfg.tasksDir, task.file);
-      const theirs = join(tree.path, rel);
-      const ours = join(root, rel);
-      const same = existsSync(ours) && readFileSync(ours, 'utf8') === readFileSync(theirs, 'utf8');
-      if (existsSync(theirs) && !same) {
-        say(`keep   ${rel} from the worktree`);
-        if (!dry) copyFileSync(theirs, join(root, rel));
-      }
-    }
+  // The worker's copy of the task file has its final status and notes, and is never committed.
+  // An unmodified tracked copy is only as new as the branch, so main's wins over it.
+  const keepCopy = ({ tree, task }) => {
+    const rel = join(cfg.tasksDir, task.file);
+    const theirs = join(tree.path, rel);
+    const changed = gitLines(['status', '--porcelain', '--ignored', '--', rel], tree.path);
+    if (!changed.length || !existsSync(theirs)) return;
+    if (readFileSync(task.path, 'utf8') === readFileSync(theirs, 'utf8')) return;
+    say(`keep   ${relative(root, task.path)} from the worktree`);
+    if (dry) return;
+    copyFileSync(theirs, task.path);
+    // The worker's copy can be older than a signoff.
+    setField(task.path, 'status', task.meta.status);
+  };
+  pending.forEach((entry) => keepCopy(entry));
+
+  // 1. Worktrees whose task is finished, merged and committed.
+  const stuck = new Set();
+  for (const { tree, task } of finished) {
+    keepCopy({ tree, task });
     say(`remove worktree ${tree.path}`);
-    if (!dry && git(['worktree', 'remove', tree.path], cfg.root) === null)
-      kept.push(`${tree.path}: git would not remove it — is it locked?`);
-    else removed.add(tree.path);
+    if (dry) continue;
+    if (git(['worktree', 'remove', tree.path], root) === null) {
+      stuck.add(task.meta.branch);
+      kept.push(`${tree.path}: git would not remove it`);
+    } else record(cfg, task, { worktree: tree.path, branch: tree.branch, sha: tree.head });
   }
-  if (pruned) {
+  if (gone.length) {
     say('prune  worktrees already gone from disk');
-    if (!dry) git(['worktree', 'prune'], cfg.root);
+    if (!dry) {
+      git(['worktree', 'prune'], root);
+      for (const tree of gone)
+        record(cfg, taskFor(cfg, known, tree), {
+          worktree: tree.path,
+          branch: tree.branch,
+          sha: tree.head,
+        });
+    }
   }
 
   // 2. Merged task branches no worktree still holds.
-  const held = new Set(
-    worktrees(cfg.root)
-      .filter((t) => !removed.has(t.path))
-      .map((t) => t.branch)
-      .filter(Boolean),
-  );
-  const merged = mergedTaskBranches(cfg, base);
-  for (const branch of merged) {
-    if (held.has(branch)) continue;
+  for (const branch of deletable) {
+    if (stuck.has(branch)) continue;
     say(`delete branch ${branch}`);
-    if (!dry && git(['branch', '-d', branch], cfg.root) === null)
-      kept.push(`${branch}: git branch -d refused it`);
+    if (dry) continue;
+    const sha = git(['rev-parse', branch], root)?.trim();
+    const owner = known.find((t) => t.meta.branch === branch);
+    if (git(['branch', '-d', branch], root) !== null) {
+      record(cfg, owner, { branch, sha });
+    } else if (owner) {
+      // Squash-merged: -d cannot see it. The sha goes on record first, so it can be restored.
+      record(cfg, owner, { branch, sha, forcing: true });
+      if (git(['branch', '-D', branch], root) === null) {
+        kept.push(`${branch}: git branch -D refused it`);
+        continue;
+      }
+      record(cfg, owner, { branch, sha, forced: true });
+      say(`force  ${branch} was at ${sha}`);
+    } else kept.push(`${branch}: git branch -d refused it`);
   }
+
+  // The session hook's part: it files nothing, closes nothing and lists nothing.
+  if (sweepOnly) return 0;
 
   // 3. Works whose tasks are all done.
   const tasks = readTasks(join(root, cfg.tasksDir));
@@ -153,6 +241,12 @@ export const run = (cfg, args = []) => {
   if (chats.length)
     console.log(['', 'Finished; archive their chats if still open:', ...chats].join('\n'));
   if (kept.length) console.log(['', 'Left alone:', ...kept.map((k) => `  ${k}`)].join('\n'));
+  if (spare.length) {
+    const lines = spare.map((t) => `  git worktree remove '${t.path}'`);
+    console.log(
+      ['', "Merged and clean, but no task of crew's; yours to remove:", ...lines].join('\n'),
+    );
+  }
   if (!dry && !chats.length && !kept.length) console.log('tidy: done');
   return 0;
 };

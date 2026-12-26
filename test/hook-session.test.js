@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { sandbox } from './helpers.js';
+import { run as sessionHook } from '../src/commands/hook-session.js';
+import { config, sandbox, writeTask } from './helpers.js';
 
 const CLI = new URL('../src/cli.js', import.meta.url).pathname;
 const sh = (cwd, ...a) => execFileSync('git', a, { cwd, encoding: 'utf8' });
@@ -172,4 +173,43 @@ test("a work's lead hears that it leads that work, and that work's digest, not t
   assert.match(said, /Where your work stands \(crew digest smm\)/);
   assert.doesNotMatch(said, /Other thing/);
   assert.doesNotMatch(said, /You are a side chat/);
+});
+
+/** The hook run in-process, with the sweep recorded rather than started. */
+const swept = (root, source) => {
+  const roots = [];
+  const output = [];
+  const { write } = process.stdout;
+  process.stdout.write = (chunk) => output.push(chunk);
+  try {
+    sessionHook(config(root), [], 'a', source, (at) => roots.push(at));
+  } finally {
+    process.stdout.write = write;
+  }
+  return { roots, output: output.join('') };
+};
+
+test('the sweep starts on startup only, from the main checkout only, and says nothing', () => {
+  const root = repo(true);
+  const started = swept(root, 'startup');
+  assert.deepEqual(started.roots, [root]);
+  assert.match(JSON.parse(started.output).hookSpecificOutput.additionalContext, /crew:crew-spec/);
+  for (const source of ['resume', 'compact', 'clear', null])
+    assert.deepEqual(swept(root, source).roots, [], String(source));
+  const path = worktree(root);
+  assert.deepEqual(swept(path, 'startup').roots, []);
+  sh(path, 'switch', '-q', '-c', 'feature/x');
+  assert.deepEqual(swept(path, 'startup').roots, [], 'a worktree on any branch');
+});
+
+test('a startup really removes a finished worktree, after the hook has returned', async () => {
+  const root = repo(true);
+  const path = worktree(root);
+  execFileSync('rm', ['-r', join(path, '.claude')]);
+  writeTask(root, '007-thing.md', '---\nid: 007\nstatus: done\nbranch: crew/007-thing\n---\n');
+  hook(root, JSON.stringify({ session_id: 'a', source: 'startup' }));
+  for (let i = 0; i < 100 && existsSync(path); i++)
+    // oxlint-disable-next-line no-await-in-loop -- polling a detached process
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal(existsSync(path), false);
 });
