@@ -90,7 +90,7 @@ three lines, nothing else:
 
 ```
 <brief>
-Your worktree is <worktree>. Your shell starts elsewhere: run every command as `cd <worktree> && ...` and use absolute paths under it for every Read, Edit and Write. Keep to `files:` yourself; the scope hook cannot see your branch from here.
+Your worktree is <worktree>. Your shell starts elsewhere: run every command as `cd <worktree> && ...` and use absolute paths under it for every Read, Edit and Write. Edits in it outside the task's `files:` are refused, as are push, merge and approve.
 Spawn crew-reviewer in the foreground and wait for its verdict. Do not hand back with a round open.
 Change the task file only with `crew task <id> set|edit|block` and `crew review`. Finish with `git switch --detach`.
 ```

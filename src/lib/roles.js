@@ -10,30 +10,62 @@
 // words. It catches mistakes; a determined agent could get past it, and it is
 // not meant as a security boundary.
 
-import { join, relative, sep } from 'node:path';
+import { homedir } from 'node:os';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { worktrees } from './changes.js';
 import { statuses } from './config.js';
 import { git } from './git.js';
 import { branchFor } from './handover.js';
 import { readTasks } from './task.js';
 import { mainRoot, taskPath } from './worktrees.js';
 
+const SEPARATORS = /(&&|\|\||;|\||\n|\$\(|`|\(|\))/;
+
+const wordsOf = (part) => {
+  const words = part
+    .trim()
+    .split(/\s+/)
+    .map((word) => word.replace(/^['"]|['"]$/g, ''))
+    .filter(Boolean);
+  let i = 0;
+  while (i < words.length && /^[A-Za-z_]\w*=/.test(words[i])) i++;
+  return words.slice(i);
+};
+
+// Where `cd` or `git -C` would land, or null if the words alone do not say.
+const towards = (dir, to) => {
+  if (to === '-' || /[$*?]/.test(to)) return null;
+  const path = to.replace(/^~(?=\/|$)/, homedir());
+  if (isAbsolute(path)) return path;
+  return dir && resolve(dir, path);
+};
+
+// Each simple command with the folder in force for it. A `cd` in brackets ends with them.
+const commandsIn = (line, cwd) => {
+  const out = [];
+  const outer = [];
+  let dir = cwd;
+  for (const [i, part] of String(line ?? '')
+    .split(SEPARATORS)
+    .entries()) {
+    if (i % 2) {
+      if (part === '(' || part === '$(') outer.push(dir);
+      else if (part === ')' && outer.length) dir = outer.pop();
+      continue;
+    }
+    const words = wordsOf(part);
+    if (!words.length) continue;
+    out.push({ words, dir });
+    if (words[0] === 'cd') {
+      const to = words.slice(1).find((w) => w === '-' || !w.startsWith('-'));
+      dir = towards(dir, to ?? '~');
+    }
+  }
+  return out;
+};
+
 /** The simple commands in a shell line, each as its words, with leading `VAR=value` dropped. */
-export const commands = (line) =>
-  String(line ?? '')
-    .split(/&&|\|\||;|\||\n|\$\(|`|\(|\)/)
-    .map((part) =>
-      part
-        .trim()
-        .split(/\s+/)
-        .map((word) => word.replace(/^['"]|['"]$/g, ''))
-        .filter(Boolean),
-    )
-    .map((words) => {
-      let i = 0;
-      while (i < words.length && /^[A-Za-z_]\w*=/.test(words[i])) i++;
-      return words.slice(i);
-    })
-    .filter((words) => words.length);
+export const commands = (line) => commandsIn(line, null).map((c) => c.words);
 
 // git's own options before the subcommand: `git -C dir push`, `git -c k=v merge`.
 const gitArgs = (words) => {
@@ -43,6 +75,16 @@ const gitArgs = (words) => {
     i += ['-C', '-c', '--git-dir', '--work-tree'].includes(words[i]) ? 2 : 1;
   }
   return words.slice(i);
+};
+
+// The folder a git command acts in: each `-C` moves on from the one before.
+const gitDir = (words, dir) => {
+  let at = dir;
+  for (let i = 1; i < words.length && words[i].startsWith('-'); i++) {
+    if (words[i] === '-C') at = towards(at, words[i + 1] ?? '');
+    if (['-C', '-c', '--git-dir', '--work-tree'].includes(words[i])) i++;
+  }
+  return at;
 };
 
 // `crew …`, `npx crew …`, `npx --no-install crew …`, `node …/cli.js …`.
@@ -132,6 +174,48 @@ export const checkWorkerCommand = (line, context) => {
     if (refusal) return refusal;
   }
   return null;
+};
+
+/**
+ * A background agent's shell line, each command held to the worktree it runs in:
+ * its hook's `cwd` is the parent chat's. `treeAt` gives `{ root, own }` for a
+ * folder in a task worktree, else null. `inTask` says any command ran in one.
+ */
+export const checkAgentCommand = (line, cwd, treeAt) => {
+  let inTask = false;
+  for (const { words, dir } of commandsIn(line, cwd)) {
+    const g = gitArgs(words);
+    if (!g && !crewArgs(words)) continue;
+    const at = g ? gitDir(words, dir) : dir;
+    const tree = at && treeAt(at);
+    if (!tree) continue;
+    inTask = true;
+    const found = workerRefusal(words, tree);
+    if (found) return { inTask, found };
+  }
+  return { inTask, found: null };
+};
+
+/** Is `path` the folder `dir` or inside it? */
+export const within = (dir, path) => {
+  const rel = relative(dir, path);
+  return rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+};
+
+/**
+ * The config as seen from the task worktree holding `path`, or null: the home,
+ * git's main checkout and a worktree on no task's branch are nobody's.
+ */
+export const taskTreeAt = (cfg, path) => {
+  const trees = worktrees(cfg.root);
+  let tree = null;
+  // The longest match: a worktree under .claude/worktrees sits inside the main checkout.
+  for (const t of trees)
+    if (within(t.path, path) && t.path.length > (tree?.path.length ?? 0)) tree = t;
+  const home = mainRoot(cfg);
+  if (!tree || tree === trees[0] || tree.path === home) return null;
+  const at = { ...cfg, root: tree.path, home };
+  return taskForBranch(at, tree.branch) ? at : null;
 };
 
 const inDir = (rel, dir) => {
