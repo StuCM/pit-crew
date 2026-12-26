@@ -226,13 +226,14 @@ worth a broken one. The rebase rewrites commits, so re-run the gate after it.
 
 ## Finishing
 
-Never `set status done` while a Definition of done item is unmet.
+Never `set status ready` while a Definition of done item is unmet. `done` is not
+yours to set: crew sets it once the work is merged, and refuses it before.
 
 Set `status:` with the command, not by hand. `crew review` left it at
-`review`, and a report that says `done` over a file that says `review` is
+`review`, and a report that says `ready` over a file that says `review` is
 the most common way a finished task gets lost:
 
-- `crew task <id> set status done` if this environment can prove every item
+- `crew task <id> set status ready` if this environment can prove every item
 - `crew task <id> set status pending-<env>` if only an environment no
   agent can reach can prove it — `crew doctor` lists the statuses this
   project has

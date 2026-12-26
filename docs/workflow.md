@@ -36,8 +36,26 @@ Who does what, once crew is installed ([getting-started.md](getting-started.md))
 4. To try a task: `crew preview <id>`. To read its code: `crew open <id>`.
    Your own checkout never moves.
 5. To ask about the project: `crew ask "where were we with the labels?"`.
-6. When a task is done, its lead runs `/crew:crew-close`: the gate stamp is
-   checked, you approve the merge, and `crew tidy` clears up after it.
+6. When a task is `ready`, its lead runs `/crew:crew-close`: the gate stamp is
+   checked, and you approve the merge or the PR.
+7. Once it is merged, crew marks it `done` and removes its worktree the next
+   time a chat starts in the project; `crew tidy` does it at once. After
+   `archiveAfterDays` (7) the task moves to `.claude/tasks/done/`.
+
+### `ready` and `done`
+
+A worker finishes at `ready`: the gate and the review passed. Only a merge makes
+a task `done`, and crew sets it. `crew task <id> set status done` is refused
+while the task's branch exists and is not merged.
+
+What counts as merged is the config's `land`. With `"pr"`, the default, origin's
+base branch must have the work, so trying a merge locally finishes nothing. With
+`"merge"`, or no origin, the local base branch counts too. Crew goes by the
+commit the gate stamped, and when it cannot be sure (no stamp, commits since the
+stamp, a branch with no work on it) it leaves the task `ready` and the worktree
+where it is. `crew tidy` lists those under **Left alone**. A task with a `url:` to
+its pull request is also looked up with `gh`, because git alone misses a squash
+merge once later commits touch the same lines.
 
 ## What is recorded where
 
