@@ -6,10 +6,11 @@
 // remark made while thinking aloud as a decision — sit above any one spec, so
 // the gate sits there too.
 
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { worktrees } from '../lib/changes.js';
 import { statuses } from '../lib/config.js';
+import { loadSchema, validate } from '../lib/schema.js';
 import { readTasks, setField } from '../lib/task.js';
 import { readWorks, WORK_DIR } from '../lib/wall.js';
 import { run as logEvent } from './log.js';
@@ -24,6 +25,7 @@ const USAGE = `usage: crew work                  every piece of work, with its t
        crew work <slug> order <id,id,…>   the order to build in
        crew work <slug> pilot <id|none>   build this one first; the rest wait until it is done
        crew work <slug> decide <text…> [--why <why…>] [--replaces <d1|b1>]   record a decision the person made, as they made it
+       crew work <slug> write   (the whole work file, JSON on stdin; creates it if none)
        crew work <slug> lead <session-id> [--force] | release   make a chat this work's lead`;
 
 /**
@@ -335,7 +337,33 @@ const decide = (cfg, work, args) => {
   return 0;
 };
 
-export const run = (cfg, [slug, verb, ...rest] = []) => {
+// Replaces a work file from JSON on stdin, so a chat that cannot Write under .claude/ can still.
+const write = (cfg, slug, input) => {
+  let work;
+  try {
+    work = JSON.parse(input ?? readFileSync(0, 'utf8'));
+  } catch {
+    console.error('work: stdin is not JSON');
+    return 1;
+  }
+  const errors = validate(loadSchema('work'), work);
+  if (errors.length) {
+    console.error(`work: ${errors.join('; ')}`);
+    return 1;
+  }
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(slug)) {
+    console.error(`work: "${slug}" is not a work slug`);
+    return 1;
+  }
+  const root = mainRoot(cfg);
+  mkdirSync(join(root, WORK_DIR), { recursive: true });
+  writeFileSync(workPath(root, slug), `${JSON.stringify(work, null, 2)}\n`);
+  console.log(workPath(root, slug));
+  return 0;
+};
+
+export const run = (cfg, [slug, verb, ...rest] = [], input) => {
+  if (slug && verb === 'write') return write(cfg, slug, input);
   const works = readWorks(cfg.root);
   if (!slug) {
     if (!works.length) console.log('work: none recorded in ' + WORK_DIR);

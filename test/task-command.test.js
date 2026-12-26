@@ -221,3 +221,27 @@ test('edit never touches the frontmatter, even when the old text is there', () =
   assert.equal(readFileSync(path, 'utf8').split('\n---\n')[0], front);
   assert.match(body(path), /Pressing OK opens a menu/);
 });
+
+const write = (cfg, text) => call(cfg, ['007', 'write'], text);
+const NEW_SPEC = SPEC().replace('Holding OK opens a menu.', 'Rewritten.');
+
+test('write replaces a draft spec verbatim', () => {
+  const { cfg, path } = setup();
+  const { code, out } = write(cfg, NEW_SPEC);
+  assert.equal(code, 0);
+  assert.equal(out[0], path);
+  assert.equal(readFileSync(path, 'utf8'), NEW_SPEC);
+});
+
+test('write refuses an approved spec, a changed id, and schema errors, leaving the file alone', () => {
+  const approved = setup('approved');
+  assert.match(write(approved.cfg, NEW_SPEC).err[0], /not draft/);
+  assert.equal(readFileSync(approved.path, 'utf8'), SPEC('approved'));
+
+  const { cfg, path } = setup();
+  assert.match(write(cfg, NEW_SPEC.replace('id: 007', 'id: 008')).err[0], /id must stay 007/);
+  assert.match(write(cfg, NEW_SPEC.replace('draft', 'approved')).err[0], /status must stay draft/);
+  const noFiles = NEW_SPEC.replace('files:\n  - src/a.ts\n', '');
+  assert.match(write(cfg, noFiles).err[0], /spec frontmatter/);
+  assert.equal(readFileSync(path, 'utf8'), SPEC());
+});

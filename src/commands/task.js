@@ -5,7 +5,8 @@
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { statuses } from '../lib/config.js';
-import { clearField, readTask, readTasks, setField } from '../lib/task.js';
+import { clearField, frontmatter, readTask, readTasks, setField } from '../lib/task.js';
+import { loadSchema, validate } from '../lib/schema.js';
 import { taskView } from '../lib/wall.js';
 import { run as logEvent } from './log.js';
 import { run as renderBoard } from './board.js';
@@ -25,7 +26,8 @@ const USAGE = `usage: crew task new <slug> [--work <slug>] [--title <title…>]
        crew task <id> block <who> <reason…>   (who: ${BLOCKERS.join('|')})
        crew task <id> question [--affects 025,026] [--evidence <text>] <question…>
                             (a reviewer's doubt about the group's approach)
-       crew task <id> edit    (JSON on stdin: {"old","new"} or {"section","append"})`;
+       crew task <id> edit    (JSON on stdin: {"old","new"} or {"section","append"})
+       crew task <id> write   (a whole draft spec, markdown on stdin)`;
 const FENCE = /^---\r?\n[\s\S]*?\r?\n---\r?\n?/;
 const MODEL_ID = /^(opus|sonnet|haiku|claude-[a-z0-9.-]+)$/;
 
@@ -241,6 +243,17 @@ export const run = (cfg, [id, verb, ...rest] = [], input) => {
     setField(task.path, 'blocked', `question: ${q}`.slice(0, 240));
     setField(task.path, 'blocked-by', 'reviewer');
     logEvent(cfg, [task.path, 'question']);
+  } else if (verb === 'write') {
+    if (task.meta.status !== 'draft') return refuse(`task is ${task.meta.status}, not draft`);
+    const text = input ?? readFileSync(0, 'utf8');
+    const meta = frontmatter(text);
+    for (const key of ['id', 'slug', 'branch'])
+      if (meta[key] !== task.meta[key]) return refuse(`${key} must stay ${task.meta[key]}`);
+    if (meta.status !== 'draft') return refuse('status must stay draft; approve it with `approve`');
+    const errors = validate(loadSchema('task'), meta);
+    if (errors.length) return refuse(`spec frontmatter: ${errors.join('; ')}`);
+    writeFileSync(task.path, text);
+    console.log(task.path);
   } else if (verb === 'edit') {
     let change;
     try {
