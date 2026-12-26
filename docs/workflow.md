@@ -107,6 +107,15 @@ to the rest of its job:
   `.claude/crew/would-deny.jsonl` instead. Once that log shows the rules are
   right, turn them on.
 
+Both hooks hold a background worker too. Its calls carry its parent chat's
+folder, so its task is found from the worktree each edit or command acts on:
+the file's path, or the `cd` or `git -C` on the command's own line. Any
+background agent acting in a task's worktree is held as that task's worker;
+you, the coordinator and lead chats are not. Outside a task's worktree, a
+background agent may not edit `.claude/tasks/` or `.claude/crew/approved/`
+directly. An edit there to other files is allowed, and so is anything whose
+folder cannot be worked out.
+
 ```json
 "roles": { "worker": "enforce", "orchestrator": "log", "lead": "log" }
 ```

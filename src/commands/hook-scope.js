@@ -9,12 +9,12 @@
 // files, and a hook that stopped it would be turned off within the hour.
 
 import { readFileSync } from 'node:fs';
-import { isAbsolute, relative, resolve } from 'node:path';
+import { isAbsolute, join, relative, resolve } from 'node:path';
 import { currentBranch } from '../lib/git.js';
 import { findTask as lookUp } from '../lib/handover.js';
-import { taskForBranch } from '../lib/roles.js';
+import { taskForBranch, taskTreeAt, within } from '../lib/roles.js';
 import { bookkeeping, declaredFiles, inScope } from '../lib/task.js';
-import { readApproved } from '../lib/worktrees.js';
+import { APPROVED_DIR, mainRoot, readApproved } from '../lib/worktrees.js';
 
 const allow = () => 0;
 
@@ -46,24 +46,42 @@ const readStdin = () => {
 export const findTask = (cfg, branch) =>
   lookUp(cfg, process.env.CREW_TASK || taskForBranch(cfg, branch));
 
+// A background edit in no task's worktree cannot be tied to a task, so it stays
+// allowed, except for crew's records: an agent changes those only through crew.
+const outsideTask = (cfg, path) => {
+  const home = mainRoot(cfg);
+  if (![cfg.tasksDir, APPROVED_DIR].some((dir) => within(join(home, dir), path))) return allow();
+  return deny(
+    `${path} is one of crew's records, which a background agent does not edit directly. ` +
+      'Use `crew task <id> set|edit|block`, or `crew task new` for a new one.',
+  );
+};
+
 export const run = (cfg, _args, payload = readStdin()) => {
   if (!payload) return allow();
 
   const target = payload.tool_input?.file_path || payload.tool_input?.notebook_path;
   if (typeof target !== 'string' || !target) return allow();
 
-  const task = findTask(cfg, currentBranch(cfg.root));
+  const path = isAbsolute(target) ? target : resolve(payload.cwd || cfg.root, target);
+  // A background agent's cwd is its parent's, so its task comes from the file it edits.
+  let at = cfg;
+  if (payload.agent_id && !taskTreeAt(cfg, cfg.root)) {
+    at = taskTreeAt(cfg, path);
+    if (!at) return outsideTask(cfg, path);
+  }
+
+  const task = findTask(at, currentBranch(at.root));
   if (!task) return allow();
 
-  const declared = declaredFiles(readApproved(cfg, task) ?? task);
+  const declared = declaredFiles(readApproved(at, task) ?? task);
   if (!declared.length) return allow();
 
   // Anything outside the repository is not this contract's business.
-  const path = isAbsolute(target) ? target : resolve(payload.cwd || cfg.root, target);
-  const rel = relative(cfg.root, path);
+  const rel = relative(at.root, path);
   if (rel.startsWith('..') || isAbsolute(rel)) return allow();
 
-  if (inScope(rel, declared) || bookkeeping(cfg, task).includes(rel)) return allow();
+  if (inScope(rel, declared) || bookkeeping(at, task).includes(rel)) return allow();
 
   return deny(
     `${rel} is not in the files: list of ${task.file}.\n\n` +
