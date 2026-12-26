@@ -12,7 +12,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
-import { CONFIG_PATH } from './config.js';
+import { CONFIG_PATH, loadConfig } from './config.js';
 import { branches, branchTip, currentBranch, git, gitLines, isAncestor } from './git.js';
 import { worktrees } from './changes.js';
 import { bookkeeping, frontmatter, readTask, readTasks, TASK_FILE } from './task.js';
@@ -59,7 +59,8 @@ export const fetchBase = (cfg) => {
 export const isMerged = (cfg, ref) => {
   if (!ref) return false;
   const { hasRemote, local, upstream } = baseParts(cfg);
-  const bases = cfg.land !== 'merge' && hasRemote ? [upstream] : [local, upstream];
+  const localCounts = ['branch', 'merge'].includes(cfg.land) || !hasRemote;
+  const bases = localCounts ? [local, upstream] : [upstream];
   return bases.some((base) => {
     if (isAncestor(ref, base, cfg.root)) return true;
     // Commits that cancel out would also add nothing, and nobody merged them.
@@ -303,6 +304,12 @@ const findHome = (cfg) => {
  * worktree. `home` is set by callers that ask for many tasks at once.
  */
 export const mainRoot = (cfg) => cfg.home ?? findHome(cfg);
+
+/** The home checkout's config: a worktree's copy is from dispatch, and may lack that checkout's local settings. */
+export const homeConfig = (cfg) => {
+  const root = mainRoot(cfg);
+  return root !== cfg.root && setUp(root) ? loadConfig(root) : { ...cfg, root };
+};
 
 /** The worktrees a task could be in: never the home, nor git's main checkout. */
 export const taskTrees = (cfg) => {

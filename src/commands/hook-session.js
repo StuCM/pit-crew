@@ -12,9 +12,11 @@
 
 import { spawn } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isMainCheckout } from '../lib/changes.js';
 import { git } from '../lib/git.js';
+import { readTasks } from '../lib/task.js';
 import { digestData, digestText, workText } from './digest.js';
 import { readClaim } from './orchestrator.js';
 import { ledBy, mainRoot } from './work.js';
@@ -118,11 +120,17 @@ const startSweep = (root) => {
   } catch {}
 };
 
+// By the task's `branch:` too: landing by PR renames the branch, and the prefix goes.
+const isTaskBranch = (cfg, branch) =>
+  branch.startsWith(cfg.branchPrefix) ||
+  (branch !== cfg.baseBranch &&
+    readTasks(join(mainRoot(cfg), cfg.tasksDir)).some((t) => t.meta.branch === branch));
+
 export const run = (cfg, _args, id = null, source = null, sweep = startSweep) => {
   exportPath();
   // symbolic-ref, not rev-parse: it names the branch even before its first commit.
   const branch = git(['symbolic-ref', '--short', 'HEAD'], cfg.root)?.trim() ?? '';
-  const onTask = branch.startsWith(cfg.branchPrefix);
+  const onTask = isTaskBranch(cfg, branch);
   // A worker, in its worktree: it implements, and hears nothing from this.
   const inMain = isMainCheckout(cfg.root);
   if (onTask && !inMain) return 0;

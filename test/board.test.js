@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execSync } from 'node:child_process';
+import { execFileSync, execSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { buildSections } from '../hooks/model.js';
@@ -74,6 +74,20 @@ test('a branch that no longer exists is marked, not dropped', () => {
   const { text: live } = render([task('001', 'building')], known, ['crew/001-x'], cfg);
   assert.match(live, /\| crew\/001-x \|/);
   assert.ok(!live.includes('(gone)'));
+});
+
+test('a task branch renamed for its pull request is not called gone', () => {
+  const root = sandbox();
+  const git = (...args) => execFileSync('git', args, { cwd: root });
+  git('init', '-q', '-b', 'main');
+  git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'x');
+  git('branch', 'fix/thing');
+  writeTask(root, '007-a.md', '---\nid: 007\nstatus: ready\nbranch: fix/thing\n---\n# A\n');
+  writeTask(root, '008-b.md', '---\nid: 008\nstatus: ready\nbranch: fix/other\n---\n# B\n');
+  run(config(root), []);
+  const text = readFileSync(join(root, '.claude/tasks/BOARD.md'), 'utf8');
+  assert.match(text, /\| fix\/thing \|/);
+  assert.match(text, /\| fix\/other \*\(gone\)\* \|/);
 });
 
 test('a status crew does not know about is flagged rather than hidden', () => {

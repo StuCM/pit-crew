@@ -4,7 +4,7 @@
 import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { worktrees } from '../lib/changes.js';
-import { CONFIG_PATH } from '../lib/config.js';
+import { CONFIG_PATH, LOCAL_PATH } from '../lib/config.js';
 import { git, headSha } from '../lib/git.js';
 import { branchFor, briefFor, cardFor, findTask, modelFor } from '../lib/handover.js';
 import { setField } from '../lib/task.js';
@@ -72,6 +72,13 @@ export const dispatch = (config, task, { force = false } = {}) => {
   const path = worktreePath(cfg, task);
   const existing = worktrees(cfg.root).find((tree) => tree.branch === branch);
 
+  if (existing && !taskTrees(cfg).some((t) => t.path === existing.path)) {
+    return {
+      ok: false,
+      reason: `${branch} is checked out in ${existing.path}: switch that to another branch first`,
+    };
+  }
+
   let startSha = null;
   if (!existing) {
     if (existsSync(path)) {
@@ -91,13 +98,14 @@ export const dispatch = (config, task, { force = false } = {}) => {
     if (!hasBranch) startSha = headSha(path);
   }
   const tree = existing?.path ?? path;
-  // Not when the person has the branch in the home or in git's main checkout: those are nobody's worktree.
-  if (taskTrees(cfg).some((t) => t.path === tree)) setHome(tree, cfg.root);
+  setHome(tree, cfg.root);
 
   // .claude/ is gitignored, so a fresh worktree has none of what the gate
   // reads. The task and work files are not copied: crew reads this checkout's.
   const copied = [];
-  for (const rel of [CONFIG_PATH, cfg.projectBrief]) {
+  // One git does not ignore would leave the worktree dirty, and the gate would refuse it.
+  const localPath = git(['check-ignore', '-q', LOCAL_PATH], cfg.root) === null ? null : LOCAL_PATH;
+  for (const rel of [CONFIG_PATH, localPath, cfg.projectBrief]) {
     if (!rel) continue;
     const from = join(cfg.root, rel);
     const to = join(tree, rel);

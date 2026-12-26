@@ -492,11 +492,14 @@ test("git's main checkout on a task branch, its tasks all tracked, is not a work
   assert.match(read(file), /model: opus/);
 });
 
-test("dispatch leaves no pointer in git's main checkout when that has the task's branch", () => {
+test("dispatch refuses a branch git's main checkout has out, and leaves no pointer there", () => {
   const { gitMain, home, file } = linked({ both: true });
   git(gitMain, 'switch', '-qc', 'crew/007-thing');
   writeFileSync(file, spec());
-  ok(crew(home, ['dispatch', '7']));
+  const refused = crew(home, ['dispatch', '7']);
+  assert.equal(refused.status, 1);
+  assert.ok(refused.stderr.includes(`is checked out in ${gitMain}`), refused.stderr);
+  assert.match(read(file), /status: approved/);
   assert.equal(existsSync(join(gitMain, '.git', 'crew-home')), false);
   assert.equal(mainRoot(config(gitMain)), gitMain);
 });

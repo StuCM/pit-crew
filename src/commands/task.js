@@ -238,6 +238,7 @@ export const run = (cfg, [id, verb, ...rest] = [], input) => {
     const open = unanswered(cfg, task);
     if (open) return refuse(open);
     markApproved(task.path);
+    setField(task.path, 'approvedAt', new Date().toISOString());
     if (!saveApproved(cfg, task))
       console.log(`task: ${id} keeps its own copy in its worktree until it finishes`);
     logEvent(cfg, [task.path, 'spec']);

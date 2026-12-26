@@ -283,3 +283,37 @@ test('a session inside a task worktree is held the same with or without agent_id
     assert.equal(decide(cfg, edit, scope)?.permissionDecision, 'deny');
   }
 });
+
+test('no subagent lands or approves, in any folder; the chats of the person do', () => {
+  const { root, tree, cfg } = background();
+  for (const command of [
+    'crew land 7',
+    `cd ${tree} && crew land 7 merge`,
+    'cd /tmp && npx crew land 7',
+    '/opt/crew/bin/crew land 7',
+    'crew task 007 approve',
+    'crew work smm approve',
+    'crew task 007 signoff',
+    'crew task 007 set status approved',
+  ]) {
+    const call = { ...bash(command, 'p1'), agent_id: 'a1', cwd: root };
+    assert.equal(decide(cfg, call)?.permissionDecision, 'deny', command);
+    assert.equal(decide(cfg, person(call)), null, command);
+  }
+  const reading = { ...bash('crew task 007 set status ready', 'p1'), agent_id: 'a1', cwd: root };
+  assert.equal(decide(cfg, reading), null);
+});
+
+test("a worker's own chat does not land, even once it has detached", () => {
+  const { root, tree } = background();
+  const cfg = config(tree);
+  const land = bash(`cd ${root} && crew land 7`);
+  assert.equal(decide(cfg, land)?.permissionDecision, 'deny');
+  gitIn(tree)('switch', '-q', '--detach');
+  // Found by its folder now, which dispatch names for the project and the task.
+  const named = `${root}-007`;
+  gitIn(root)('worktree', 'move', tree, named);
+  const detached = config(named, { project: root.split('/').pop() });
+  assert.equal(decide(detached, land)?.permissionDecision, 'deny');
+  assert.equal(decide(detached, bash('git status')), null);
+});
