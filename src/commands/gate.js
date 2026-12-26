@@ -9,10 +9,17 @@ import { execSync } from 'node:child_process';
 import { setPriority } from 'node:os';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { branches, git, headSha } from '../lib/git.js';
+import { branchTip, git, headSha } from '../lib/git.js';
 import { findTask } from '../lib/handover.js';
 import { checkRed } from '../lib/red.js';
-import { baseRef, mainRoot, readApproved, readLiveTasks } from '../lib/worktrees.js';
+import {
+  baseRef,
+  inBase,
+  mainRoot,
+  readApproved,
+  readLiveTasks,
+  unprovedFiles,
+} from '../lib/worktrees.js';
 import { bookkeeping, declaredFiles, readTask, setField } from '../lib/task.js';
 import { run as scopeCheck } from './scope-check.js';
 
@@ -70,6 +77,10 @@ export const run = (cfg, args) => {
     console.error(`gate: no task "${taskArg}"`);
     return 2;
   }
+  if (task.filed) {
+    console.error(`gate: task ${task.id} is done and filed as ${task.file}`);
+    return 1;
+  }
   const head = headSha(cfg.root);
 
   const approved = readApproved(cfg, task);
@@ -86,11 +97,7 @@ export const run = (cfg, args) => {
     // branch: what the stamp has to cover is the task's branch.
     const live = readLiveTasks(cfg).find((t) => t.id === task.id) ?? task;
     const { gate, gateSha, branch } = live.meta;
-    const tip =
-      (branch &&
-        branches(cfg.root).includes(branch) &&
-        git(['rev-parse', branch], cfg.root)?.trim()) ||
-      head;
+    const tip = branchTip(branch, cfg.root) ?? head;
     if (gate !== 'pass') {
       console.error(
         `gate: ${task.file} has no passing gate stamp — run \`npx crew gate\` in the worktree`,
@@ -106,16 +113,11 @@ export const run = (cfg, args) => {
     // bookkeeping afterwards, which moves HEAD. So the invariant is not
     // "HEAD equals the stamp" — it is "nothing but bookkeeping has moved
     // since". Anything else means code landed that the gate never saw.
-    const allowed = bookkeeping(cfg, task);
-    const since =
-      gateSha === tip
-        ? []
-        : (git(['diff', '--name-only', `${gateSha}..${tip}`], cfg.root) || '')
-            .split('\n')
-            .map((line) => line.trim())
-            .filter(Boolean);
-    const unproved = since.filter((file) => !allowed.includes(file));
-
+    const unproved = unprovedFiles(cfg, live, tip);
+    if (!unproved) {
+      console.error(`gate: cannot compare the stamp ${gateSha} with the branch — re-run the gate`);
+      return 1;
+    }
     if (unproved.length) {
       console.error(
         `gate: ${unproved.length} file(s) changed since the gate passed on ${gateSha}:`,
@@ -125,7 +127,6 @@ export const run = (cfg, args) => {
       return 1;
     }
     console.log(`gate: stamped pass on ${gateSha} at ${live.meta.gateAt}`);
-    if (since.length) console.log(`      ${since.length} bookkeeping commit(s) since, no code`);
     return 0;
   }
 
@@ -186,6 +187,8 @@ export const run = (cfg, args) => {
   }
 
   setField(task.path, 'gate', 'pass');
+  // An empty branch moved on to a newer base looks, once stamped, like work fast-forwarded into it.
+  if (task.meta.gateSha !== head && inBase(cfg, head)) setField(task.path, 'startSha', head);
   setField(task.path, 'gateSha', headSha(cfg.root));
   setField(task.path, 'gateAt', new Date().toISOString());
   console.log(`\ngate: passed and stamped on ${headSha(cfg.root)}`);

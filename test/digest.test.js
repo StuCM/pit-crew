@@ -193,3 +193,16 @@ test('--json gives the same data the text is made from', () => {
     ['task', 'challenge', 'question', 'drafts'],
   );
 });
+
+test('a ready task waits on the person, is counted there, and keeps its work open', () => {
+  const root = sandbox();
+  writeWork(root, 'w', { title: 'W', stage: 'build', touched: new Date().toISOString() });
+  writeTask(root, '001-a.md', spec('001', 'ready', 'w'));
+  writeTask(root, '002-b.md', spec('002', 'done', 'w'));
+  const data = digestData(config(root));
+  assert.deepEqual(
+    data.waiting.map((w) => [w.id, w.why]),
+    [['001', 'passed; waiting to be merged']],
+  );
+  assert.deepEqual(data.works[0].counts, { draft: 0, running: 0, waiting: 1, done: 1 });
+});

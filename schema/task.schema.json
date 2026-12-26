@@ -24,6 +24,8 @@
     "gate": { "enum": ["pass"] },
     "gateSha": { "type": "string", "pattern": "^[0-9a-f]{7,40}$" },
     "gateAt": { "type": "string" },
+    "startSha": { "type": "string", "pattern": "^[0-9a-f]{7,40}$", "description": "The commit its branch started at, so a branch with no work of its own never counts as merged." },
+    "doneAt": { "type": "string", "description": "When it became done, as an ISO date: it is filed archiveAfterDays later." },
     "red": { "enum": ["none"], "description": "A refactor: its tests should pass before and after, so the gate does not require them to fail on the base." }
   }
 }

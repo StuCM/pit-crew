@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { execSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { buildSections } from '../hooks/model.js';
 import { render, run } from '../src/commands/board.js';
 import { statuses } from '../src/lib/config.js';
 import { config, sandbox, task as taskFile, writeTask } from './helpers.js';
@@ -232,4 +233,17 @@ test('a gitignored task file is read from the worktree, never from the branch', 
   mkdirSync(join(tree, '.claude', 'tasks'), { recursive: true });
   writeTask(tree, '007-thing.md', taskFile({ status: 'done' }));
   assert.equal(boardStatus(root), 'done');
+});
+
+test('a ready task is under waiting on you, not in flight, and in the pit wall among the finished', () => {
+  const tasks = [task('001', 'ready'), task('002', 'building')];
+  const { text } = render(tasks, known, [], cfg);
+  const [, waiting, flight] = text.split(/## (?:Waiting on you|In flight)/);
+  assert.match(waiting, /001 task 001.*waiting to be merged/);
+  assert.doesNotMatch(flight, /001/);
+  const wall = buildSections({ statuses: known, tasks: [{ id: '001', status: 'ready' }] });
+  assert.deepEqual(
+    wall.map((s) => [s.name, s.tasks.length]),
+    [['Done', 1]],
+  );
 });

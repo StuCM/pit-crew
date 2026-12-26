@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { run } from '../src/commands/task.js';
-import { frontmatter } from '../src/lib/task.js';
+import { frontmatter, setField } from '../src/lib/task.js';
 import { config, sandbox, writeTask } from './helpers.js';
 
 const SPEC = (status = 'draft') => `---
@@ -263,4 +264,58 @@ test('write refuses an approved spec, a changed id, and schema errors, leaving t
   const noFiles = NEW_SPEC.replace('files:\n  - src/a.ts\n', '');
   assert.match(write(cfg, noFiles).err[0], /spec frontmatter/);
   assert.equal(readFileSync(path, 'utf8'), SPEC());
+});
+
+/** The task on a branch of its own with one commit, not merged. */
+const onBranch = (status) => {
+  const it = setup(status);
+  const git = (...args) =>
+    execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], {
+      cwd: it.root,
+      encoding: 'utf8',
+    }).trim();
+  git('init', '-q', '-b', 'main');
+  git('commit', '-q', '--allow-empty', '-m', 'base');
+  setField(it.path, 'branch', 'crew/007-thing');
+  setField(it.path, 'startSha', git('rev-parse', 'HEAD'));
+  git('switch', '-qc', 'crew/007-thing');
+  writeFileSync(join(it.root, 'a.txt'), 'x\n');
+  git('add', 'a.txt');
+  git('commit', '-qm', 'work');
+  git('switch', '-q', 'main');
+  return { ...it, cfg: { ...it.cfg, ...DESKTOP }, git };
+};
+
+test('done is refused, naming ready, until the branch is merged; then it is dated', () => {
+  const { cfg, path, git } = onBranch('review');
+  const { code, err } = call(cfg, ['007', 'set', 'status', 'done']);
+  assert.equal(code, 1);
+  assert.match(err[0], /not merged.*set status ready/);
+  assert.equal(statusOf(path), 'review');
+  assert.equal(call(cfg, ['007', 'set', 'status', 'ready']).code, 0);
+
+  git('merge', '-q', 'crew/007-thing');
+  assert.equal(call(cfg, ['007', 'set', 'status', 'done']).code, 0);
+  assert.match(frontmatter(readFileSync(path, 'utf8')).doneAt, /^20\d\d-/);
+  assert.equal(call(cfg, ['007', 'set', 'status', 'ready']).code, 0);
+  assert.equal(frontmatter(readFileSync(path, 'utf8')).doneAt, undefined);
+});
+
+test('done is refused on a branch with no commits, and allowed when there is no branch', () => {
+  const { cfg, path, git } = onBranch('building');
+  git('branch', '-f', 'crew/007-thing', 'main');
+  assert.equal(call(cfg, ['007', 'set', 'status', 'done']).code, 1);
+  git('branch', '-D', 'crew/007-thing');
+  assert.equal(call(cfg, ['007', 'set', 'status', 'done']).code, 0);
+  assert.equal(statusOf(path), 'done');
+});
+
+test('a signoff before the merge makes a task ready, and after it done', () => {
+  const { cfg, path, git } = onBranch('pending-desktop');
+  assert.equal(call(cfg, ['007', 'signoff']).code, 0);
+  assert.equal(statusOf(path), 'ready');
+  setField(path, 'status', 'pending-desktop');
+  git('merge', '-q', 'crew/007-thing');
+  assert.equal(call(cfg, ['007', 'signoff']).code, 0);
+  assert.equal(statusOf(path), 'done');
 });

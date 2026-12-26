@@ -21,9 +21,9 @@ the board.
 the card's order (`crew work <slug>` lists them).
 
 - **With a pilot** (`★ pilot` on the card): dispatch the pilot alone. When
-  it reaches `done`, or `pending-<env>`, stop and ask the person to look at it
+  it reaches `ready`, or `pending-<env>`, stop and ask the person to look at it
   before the rest go: the pilot exists so a wrong approach costs one task.
-  Dispatch refuses the others until the pilot is done. Do not pass `--force`
+  Dispatch refuses the others until the pilot is `ready`. Do not pass `--force`
   to get round it unless the person says so.
 - **Without one**: dispatch them in order, each through the steps below,
   holding back any that collides with one already in flight.
@@ -96,7 +96,7 @@ Change the task file only with `crew task <id> set|edit|block` and `crew review`
 ```
 
 Then stop. You are told when the Agent finishes; read the status from
-`crew board --json`, not the Agent's report — a report has said `done` over a
+`crew board --json`, not the Agent's report — a report has said `ready` over a
 file that still said `review`.
 
 Queue `card` with `mcp__ccd_session__spawn_task` instead only when the person
@@ -124,7 +124,9 @@ asks where things stand, or when a session reports back.
 The task file's `status:` tells you what happened:
 
 - `review` → still going. Leave it.
-- `done` → the gate and review passed. Go to `/crew:crew-close`.
+- `ready` → the gate and review passed; it waits to be merged. Go to
+  `/crew:crew-close`.
+- `done` → it is merged. Crew sets this itself; nothing to do.
 - `pending-<env>` → code-complete, and only that environment can prove it. Tell
   the user what to check. The loop cannot clear this and must not pretend to.
 - `blocked` → its `blocked-by:` says who stopped it and `blocked:` says why,

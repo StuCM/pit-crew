@@ -206,10 +206,21 @@ test('a startup really removes a finished worktree, after the hook has returned'
   const root = repo(true);
   const path = worktree(root);
   execFileSync('rm', ['-r', join(path, '.claude')]);
-  writeTask(root, '007-thing.md', '---\nid: 007\nstatus: done\nbranch: crew/007-thing\n---\n');
+  const start = sh(root, 'rev-parse', 'HEAD').trim();
+  writeFileSync(join(path, 'work.txt'), 'x\n');
+  sh(path, 'add', 'work.txt');
+  sh(path, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'work');
+  const sha = sh(path, 'rev-parse', 'HEAD').trim();
+  sh(root, 'merge', '-q', '--ff-only', 'crew/007-thing');
+  writeTask(
+    root,
+    '007-thing.md',
+    `---\nid: 007\nstatus: ready\nbranch: crew/007-thing\ngate: pass\ngateSha: ${sha}\nstartSha: ${start}\n---\n`,
+  );
   hook(root, JSON.stringify({ session_id: 'a', source: 'startup' }));
   for (let i = 0; i < 100 && existsSync(path); i++)
     // oxlint-disable-next-line no-await-in-loop -- polling a detached process
     await new Promise((resolve) => setTimeout(resolve, 100));
   assert.equal(existsSync(path), false);
+  assert.match(readFileSync(join(root, '.claude/tasks/007-thing.md'), 'utf8'), /status: done/);
 });

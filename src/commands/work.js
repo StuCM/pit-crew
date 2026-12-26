@@ -12,7 +12,7 @@ import { statuses } from '../lib/config.js';
 import { loadSchema, validate } from '../lib/schema.js';
 import { readTasks, setField } from '../lib/task.js';
 import { readWorks, WORK_DIR } from '../lib/wall.js';
-import { mainRoot, saveApproved } from '../lib/worktrees.js';
+import { DONE_DIR, mainRoot, saveApproved } from '../lib/worktrees.js';
 import { run as logEvent } from './log.js';
 import { run as renderBoard, waitReason } from './board.js';
 
@@ -25,7 +25,7 @@ const USAGE = `usage: crew work                  every piece of work, with its t
        crew work <slug> approve   approve the card and every draft task in it
        crew work <slug> answer <c1|r1> <answer…>   the person's answer to a challenge point or a raised question
        crew work <slug> order <id,id,…>   the order to build in
-       crew work <slug> pilot <id|none>   build this one first; the rest wait until it is done
+       crew work <slug> pilot <id|none>   build this one first; the rest wait until it is ready
        crew work <slug> decide <text…> [--why <why…>] [--replaces <d1|b1>]   record a decision the person made, as they made it
        crew work <slug> write   (the whole work file, JSON on stdin; creates it if none)
        crew work <slug> lead <session-id> [--force] | release   make a chat this work's lead`;
@@ -131,6 +131,10 @@ export const currentDecisions = (work) => {
 /** Questions raised during the build that the person has not answered, holding these task ids. */
 export const openRaised = (work) => list(work?.raised).filter((r) => !r.answer);
 
+// Built and checked, whether or not it is merged yet.
+const isBuilt = (cfg, task) =>
+  task.meta.status === 'ready' || Boolean(statuses(cfg)[task.meta.status]?.terminal);
+
 /**
  * The pilot holding back a task, if any: one task built and checked first,
  * so a wrong approach costs one task rather than the group.
@@ -139,7 +143,7 @@ export const pilotHolds = (cfg, work, task) => {
   const pilot = work?.pilot && String(work.pilot);
   if (!pilot || pilot === task.id) return null;
   const it = tasksOf(cfg, work).find((t) => t.id === pilot);
-  if (!it || statuses(cfg)[it.meta.status]?.terminal) return null;
+  if (!it || isBuilt(cfg, it)) return null;
   return it;
 };
 
@@ -170,9 +174,10 @@ export const heldBy = (work, id) =>
 
 const list = (value) => (Array.isArray(value) ? value : value ? [value] : []);
 
-/** Its tasks, in the work file's `order:` first, then by id. */
+/** Its tasks, filed ones included, in the work file's `order:` first, then by id. */
 export const tasksOf = (cfg, work) => {
-  const mine = readTasks(join(mainRoot(cfg), cfg.tasksDir)).filter(
+  const dir = join(mainRoot(cfg), cfg.tasksDir);
+  const mine = [...readTasks(dir), ...readTasks(join(dir, DONE_DIR))].filter(
     (t) => t.meta.work === work.slug,
   );
   const order = list(work.order).map(String);
@@ -417,7 +422,7 @@ export const run = (config, [slug, verb, ...rest] = [], input) => {
         console.error(id ? `work: ${id} is not in ${slug}` : USAGE);
         return id ? 1 : 2;
       }
-      if (statuses(cfg)[it.meta.status]?.terminal) {
+      if (isBuilt(cfg, it)) {
         console.error(`work: ${id} is already ${it.meta.status}`);
         return 1;
       }

@@ -201,9 +201,10 @@ export const run = (cfg) => {
     // Only while the branch is still around. A task whose branch is gone was
     // merged and cleaned up, and reporting its missing stamp is 20 lines of
     // history telling you nothing you can act on.
-    if (task.meta.status === 'done' && task.meta.gate !== 'pass' && live.has(task.meta.branch)) {
+    const { status, gate, branch } = task.meta;
+    if (['ready', 'done'].includes(status) && gate !== 'pass' && live.has(branch)) {
       notes.push(
-        `note: ${task.file} is done with no gate stamp — run \`crew gate\` before closing it`,
+        `note: ${task.file} is ${status} with no gate stamp — run \`crew gate\` before closing it`,
       );
     }
   }

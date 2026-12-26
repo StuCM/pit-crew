@@ -219,8 +219,9 @@ test('a worktree with its own copy keeps using it to the end, and tidy brings it
 
   ok(crew(tree, ['gate', TASK]));
   ok(crew(tree, ['review', TASK]));
-  ok(crew(tree, ['task', '007', 'set', 'status', 'done']));
-  assert.match(read(copy), /status: done/);
+  assert.equal(crew(tree, ['task', '007', 'set', 'status', 'done']).status, 1, 'not merged yet');
+  ok(crew(tree, ['task', '007', 'set', 'status', 'ready']));
+  assert.match(read(copy), /status: ready/);
   assert.match(read(copy), /gate: pass/);
   assert.doesNotMatch(read(file), /gate: pass/);
   ok(crew(root, ['gate', '--check', TASK]));
@@ -228,7 +229,7 @@ test('a worktree with its own copy keeps using it to the end, and tidy brings it
   git(root, 'merge', '-q', '--no-ff', '-m', 'm', 'crew/007-thing');
   ok(crew(root, ['tidy']));
   assert.equal(existsSync(tree), false);
-  assert.match(read(join(root, '.claude/tasks/done', NAME)), /status: done[\s\S]*gate: pass/);
+  assert.match(read(file), /status: done[\s\S]*gate: pass[\s\S]*doneAt: 20/);
 });
 
 test('an old copy keeps its say when its worktree is detached and the project has no name', () => {
@@ -245,13 +246,13 @@ test('tidy never copies a worktree file over a task with one file', () => {
   const { root, tree, file } = dispatched();
   mkdirSync(join(tree, '.claude', 'tasks'));
   writeTask(tree, NAME, `${spec({ status: 'done' })}\nSTRAY\n`);
-  ok(crew(root, ['task', '007', 'set', 'status', 'done']));
+  ok(crew(tree, ['gate', '7']));
+  ok(crew(root, ['task', '007', 'set', 'status', 'ready']));
   git(root, 'merge', '-q', '--no-ff', '-m', 'm', 'crew/007-thing');
   ok(crew(root, ['tidy']));
-  assert.equal(existsSync(file), false);
-  const filed = read(join(root, '.claude/tasks/done', NAME));
-  assert.match(filed, /status: done/);
-  assert.doesNotMatch(filed, /STRAY/);
+  assert.equal(existsSync(tree), false);
+  assert.match(read(file), /status: done/);
+  assert.doesNotMatch(read(file), /STRAY/);
 });
 
 test('approving a group keeps what each of its tasks said', () => {
@@ -508,4 +509,45 @@ test("a linked home with one task, on its branch, is the home though git's main 
   ok(crew(home, ['task', '007', 'approve']));
   assert.match(read(file), /status: approved/);
   assert.deepEqual(everyFile(gitMain), before);
+});
+
+test('works show in digest, front, ask and changes when run from a task worktree', () => {
+  const { root, file, tree } = repo();
+  writeFileSync(file, read(file).replace('files:', 'work: smm\nfiles:'));
+  mkdirSync(join(root, '.claude', 'crew', 'work'));
+  writeFileSync(
+    join(root, '.claude', 'crew', 'work', 'smm.json'),
+    JSON.stringify({ title: 'SMM labels', stage: 'build' }),
+  );
+  ok(crew(root, ['dispatch', '7']));
+  for (const args of [
+    ['digest'],
+    ['digest', 'smm'],
+    ['front', '--json'],
+    ['ask', 'where are we with smm', '--no-agent'],
+    ['changes', 'smm'],
+    ['board', '--json'],
+  ]) {
+    const got = crew(tree, args);
+    ok(got);
+    assert.match(got.stdout, /SMM labels/, args.join(' '));
+  }
+});
+
+test('the sweep starts in a home that is a linked worktree', async () => {
+  const { home, file, tree } = linked();
+  ok(crew(home, ['task', '007', 'approve']));
+  ok(crew(home, ['dispatch', '7']));
+  writeFileSync(join(tree, 'a.txt'), 'two\n');
+  git(tree, 'commit', '-qam', 'two');
+  ok(crew(tree, ['gate', '7']));
+  ok(crew(tree, ['task', '7', 'set', 'status', 'ready']));
+  git(home, 'merge', '-q', '--ff-only', 'crew/007-thing');
+  ok(crew(home, ['hook', 'session'], JSON.stringify({ session_id: 'a', source: 'startup' })));
+  for (let i = 0; i < 100 && existsSync(tree); i++)
+    // oxlint-disable-next-line no-await-in-loop -- polling a detached process
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal(existsSync(tree), false);
+  assert.match(read(file), /status: done/);
+  assert.ok(existsSync(home));
 });

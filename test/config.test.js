@@ -114,3 +114,16 @@ test('an unreachable environment creates its own pending status', () => {
 test('blocked on its own waits on the person; the task carries the reason', () => {
   assert.match(statuses(config('/x')).blocked.waitsOnUser, /needs your call/);
 });
+
+const wrong = (overrides) =>
+  problems(config('/x', overrides)).filter((p) => /`land`|archiveAfterDays/.test(p));
+
+test('ready waits on the person and is not the end; how work lands and when it is filed are checked', () => {
+  const known = statuses(config('/x'));
+  assert.match(known.ready.waitsOnUser, /waiting to be merged/);
+  assert.ok(!known.ready.terminal && !known.ready.inFlight);
+  assert.deepEqual(wrong({}), []);
+  assert.deepEqual(wrong({ land: 'merge', archiveAfterDays: 0 }), []);
+  assert.equal(wrong({ land: 'squash', archiveAfterDays: 1.5 }).length, 2);
+  assert.equal(wrong({ archiveAfterDays: -1 }).length, 1);
+});

@@ -13,10 +13,13 @@ Read the status from `crew digest` or `crew board --json`. For a task handed
 over before tasks had one file, they read the copy its worker is still using;
 for every other task they read the one file in this checkout.
 
-- `done` → go to step 2.
+- `ready` → go to step 2.
+- `done` → it is already merged. Go to step 4 if what was learnt is not
+  recorded yet.
 - `pending-<env>` → ask whether it has been checked in that environment. If it
-  has not, leave it. Such a task merged as "done" is exactly the failure the
-  state exists to stop.
+  has not, leave it. Such a task merged and called "done" is exactly the failure the
+  state exists to stop. Once it has, `crew task <id> signoff` makes it `ready`,
+  or `done` if it is merged already.
 - `blocked` → not yours to close. Put the disagreement to the user first.
 
 ```sh
@@ -28,7 +31,7 @@ it against the task's branch.
 
 This is not a formality. It says whether the gate passed on the code that is
 actually on the branch, or whether something landed afterwards that nothing has
-proved. `status: done` is the worker's own word for it; the stamp is the
+proved. `status: ready` is the worker's own word for it; the stamp is the
 evidence. If it fails, the task goes back for another gate run — not to a
 judgement call about whether it probably still passes.
 
@@ -55,10 +58,14 @@ gh pr create --base <baseBranch> --head <type>/<topic>
 `crew/<id>-<slug>` is for the scope hook, not for reviewers. Rename before the
 first push: renaming a pushed branch on GitHub closes its open PR. Fill the
 body from `.github/pull_request_template.md` when there is one. Set the task
-file's `branch:` to the new name. The merge, the worktree removal and step 4
-wait until the PR lands.
+file's `branch:` to the new name and its `url:` to the PR's, which is how crew
+recognises a squash merge. Leave the status at `ready`: once the PR lands, the
+next chat to start here marks the task `done` and removes its worktree. Step 4
+waits for that too.
 
-Otherwise merge locally:
+Otherwise merge locally. With an origin, crew counts a local merge only when
+the config says `"land": "merge"`; without that the task stays `ready` until the
+base branch is pushed.
 
 ```sh
 git checkout <baseBranch> && git merge --no-ff <branch>
@@ -67,11 +74,16 @@ crew log .claude/tasks/<id>-<slug>.md close
 crew tidy
 ```
 
-`crew tidy` does the clean-up, and only what is safe: it removes the worktree
-once the task is finished, merged (a squash merge counts), clean and not locked, deletes the merged branch, marks the work closed when all
-its tasks are done, and files done tasks under `.claude/tasks/done/`, off the
-board. A chat starting in the main checkout removes the worktrees and branches
-by itself, so a PR that lands on GitHub is cleared once it has been pulled.
+`crew tidy` does the clean-up, and only what is safe. It marks a `ready` task
+`done` when what the gate stamped is certain to be merged (a squash merge
+counts), and sends a `done` one whose branch is not merged back to `ready`. It
+removes a done task's worktree when that is clean and not locked, deletes the
+merged branch, and marks the work closed when all its tasks are done. A done
+task is filed under `.claude/tasks/done/`, off the board, after
+`archiveAfterDays` (7 unless the config says otherwise).
+
+A chat starting in the main checkout does all of this by itself, after fetching
+the base branch, so a PR that lands on GitHub needs no pull and no command.
 A merged `pending-<env>` task keeps its worktree until it is signed off. Anything
 it would not touch it lists under **Left alone**, with why; tell the person.
 

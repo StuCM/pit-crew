@@ -1,12 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { digestData, digestText } from '../src/commands/digest.js';
 import { reserveId } from '../src/commands/task.js';
 import { run, untidy } from '../src/commands/tidy.js';
+import { clearField, readTask, setField } from '../src/lib/task.js';
 import { WORK_DIR } from '../src/lib/wall.js';
+import { readLiveTasks } from '../src/lib/worktrees.js';
+import { run as gate } from '../src/commands/gate.js';
 import { config, sandbox, writeTask } from './helpers.js';
 
 const spec = (id, slug, status, work = 'w') => `---
@@ -27,6 +30,15 @@ const git = (cwd, ...args) =>
     cwd,
     stdio: 'ignore',
   });
+
+const gitOut = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+
+/** What the gate writes: it passed on the commit this checkout is on. */
+const stamp = (path, at) => {
+  setField(path, 'gate', 'pass');
+  setField(path, 'gateSha', gitOut(at, 'rev-parse', 'HEAD'));
+  return path;
+};
 
 /**
  * main, plus three task branches each in its own worktree:
@@ -64,10 +76,20 @@ const setup = () => {
     join(trees['001'], '.claude', 'tasks', '001-one.md'),
     `${spec('001', 'one', 'done')}\n## Review rounds\nPASS\n`,
   );
+  for (const [id, slug] of [
+    ['001', 'one'],
+    ['002', 'two'],
+  ])
+    stamp(join(root, '.claude', 'tasks', `${id}-${slug}.md`), trees[id]);
+  stamp(join(trees['001'], '.claude', 'tasks', '001-one.md'), trees['001']);
   mkdirSync(join(root, WORK_DIR), { recursive: true });
   writeFileSync(join(root, WORK_DIR, 'w.json'), JSON.stringify({ title: 'W', stage: 'build' }));
   writeFileSync(join(root, WORK_DIR, 'other.json'), JSON.stringify({ title: 'O', stage: 'build' }));
-  return { root, trees, cfg: config(root, { project: root.split('/').pop() }) };
+  return {
+    root,
+    trees,
+    cfg: config(root, { project: root.split('/').pop(), archiveAfterDays: 0 }),
+  };
 };
 
 const quiet = (fn) => {
@@ -130,13 +152,11 @@ test('the digest says when there is tidying to do', () => {
   const { cfg } = setup();
   assert.match(
     digestText(digestData(cfg)),
-    /Tidy: 1 finished worktree\(s\), 1 merged branch\(es\), 2 done task\(s\) still on the board — crew tidy/,
+    /Tidy: 1 finished worktree\(s\), 1 merged branch\(es\), 2 done task\(s\) to file — crew tidy/,
   );
   quiet(() => run(cfg));
   assert.doesNotMatch(digestText(digestData(cfg)), /Tidy:/);
 });
-
-const out = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
 
 /** An empty main, and a way to add a task's worktree to it. */
 const bare = (overrides = {}, ignore = '.claude/\n') => {
@@ -146,7 +166,7 @@ const bare = (overrides = {}, ignore = '.claude/\n') => {
   git(root, 'add', '-A');
   git(root, 'commit', '-qm', 'start');
   const project = root.split('/').pop();
-  return { root, cfg: config(root, { project, ...overrides }) };
+  return { root, cfg: config(root, { project, archiveAfterDays: 0, ...overrides }) };
 };
 
 const commit = (cwd, file, text = 'x\n') => {
@@ -159,7 +179,10 @@ const tree = (root, id, status, { work = true, file = `${id}.txt` } = {}) => {
   const path = join(root, '..', `${root.split('/').pop()}-${id}`);
   git(root, 'worktree', 'add', '-q', '-b', `crew/${id}-t`, path);
   if (work) commit(path, file);
-  if (status) writeTask(root, `${id}-t.md`, spec(id, 't', status));
+  if (status) {
+    const specFile = stamp(writeTask(root, `${id}-t.md`, spec(id, 't', status)), path);
+    setField(specFile, 'startSha', gitOut(root, 'rev-parse', 'main'));
+  }
   return path;
 };
 
@@ -182,7 +205,7 @@ test('a dispatched worktree with no commits is kept, whatever its status short o
 test('a squash merge counts: the tree goes, and the branch is forced with its sha on record', () => {
   const { root, cfg } = bare();
   const path = tree(root, '001', 'done');
-  const sha = out(path, 'rev-parse', 'HEAD');
+  const sha = gitOut(path, 'rev-parse', 'HEAD');
   git(root, 'merge', '-q', '--squash', 'crew/001-t');
   git(root, 'commit', '-qm', 'squashed');
   commit(root, 'later.txt');
@@ -233,6 +256,7 @@ test("a detached worker's tree is judged with its task's branch", () => {
   const { root, cfg } = bare();
   const path = tree(root, '001', 'done', { work: false });
   commit(path, 'a.txt');
+  stamp(join(root, '.claude', 'tasks', '001-t.md'), path);
   git(path, 'switch', '-q', '--detach', 'main');
   quiet(() => run(cfg));
   assert.ok(existsSync(path), 'the branch still has unmerged work');
@@ -266,6 +290,7 @@ test('a task already in done/ is updated there from its worktree, and not put ba
   const done = join(root, '.claude', 'tasks', 'done');
   mkdirSync(done, { recursive: true });
   writeFileSync(join(done, '001-t.md'), spec('001', 't', 'done'));
+  stamp(join(done, '001-t.md'), path);
   mkdirSync(join(path, '.claude', 'tasks'), { recursive: true });
   writeTask(path, '001-t.md', `${spec('001', 't', 'done')}\nPASS\n`);
 
@@ -282,21 +307,27 @@ test("an unmodified tracked task file never overwrites main's newer one", () => 
   git(root, 'commit', '-qm', 'task');
   const path = tree(root, '001', null);
   merge(root, 'crew/001-t');
-  commit(join(root, '.claude', 'tasks'), '001-t.md', `${spec('001', 't', 'done')}\nnewer\n`);
+  stamp(writeTask(root, '001-t.md', `${spec('001', 't', 'done')}\nnewer\n`), path);
+  git(root, 'commit', '-qam', 'newer');
 
-  quiet(() => run(cfg, ['--worktrees']));
+  quiet(() => run({ ...cfg, archiveAfterDays: 7 }, ['--worktrees']));
   assert.equal(existsSync(path), false);
   assert.match(readFileSync(join(root, '.claude', 'tasks', '001-t.md'), 'utf8'), /newer/);
 });
 
-test('--worktrees removes trees and branches, and files and closes nothing', () => {
+test('the sweep at a chat start closes and files too, and puts every step in the log', () => {
   const { root, trees, cfg } = setup();
-  quiet(() => run(cfg, ['--worktrees']));
+  const { out: said } = quiet(() => run(cfg, ['--worktrees']));
   assert.equal(existsSync(trees['001']), false);
   assert.ok(!branchList(root).includes('crew/001-one'));
-  assert.ok(existsSync(join(root, '.claude', 'tasks', '001-one.md')), 'not filed');
+  assert.ok(existsSync(join(root, '.claude', 'tasks', 'done', '001-one.md')));
   const w = JSON.parse(readFileSync(join(root, WORK_DIR, 'w.json'), 'utf8'));
-  assert.equal(w.stage, 'build');
+  assert.equal(w.stage, 'closed');
+  assert.ok(!said.includes('Left alone:'));
+  const lines = logged(cfg);
+  assert.ok(lines.some((e) => e.worktree === trees['001']));
+  assert.ok(lines.some((e) => e.event === 'close work' && e.work === 'w'));
+  assert.ok(lines.some((e) => e.filed === '.claude/tasks/done/001-one.md'));
 });
 
 test("a signoff on main beats the worker's pending copy, and is not undone by it", () => {
@@ -304,7 +335,7 @@ test("a signoff on main beats the worker's pending copy, and is not undone by it
   const path = tree(root, '001', 'done');
   merge(root, 'crew/001-t');
   mkdirSync(join(path, '.claude', 'tasks'), { recursive: true });
-  writeTask(path, '001-t.md', `${spec('001', 't', 'pending-desktop')}\nPASS\n`);
+  stamp(writeTask(path, '001-t.md', `${spec('001', 't', 'pending-desktop')}\nPASS\n`), path);
 
   quiet(() => run(cfg));
   quiet(() => run(cfg));
@@ -330,7 +361,7 @@ const CLI = new URL('../src/cli.js', import.meta.url).pathname;
 const workerCopy = (root, id, onMain, status, options) => {
   const path = tree(root, id, onMain, options);
   mkdirSync(join(path, '.claude', 'tasks'), { recursive: true });
-  writeTask(path, `${id}-t.md`, `${spec(id, 't', status)}\nPASS\n`);
+  stamp(writeTask(path, `${id}-t.md`, `${spec(id, 't', status)}\nPASS\n`), path);
   return path;
 };
 
@@ -384,6 +415,7 @@ test('a tree git will not remove keeps its branch, with nothing forced', () => {
   git(sub, 'commit', '-qm', 'sub', '--allow-empty');
   git(path, 'add', 'sub');
   git(path, 'commit', '-qm', 'add sub');
+  stamp(join(root, '.claude', 'tasks', '001-t.md'), path);
   git(root, 'merge', '-q', '--squash', 'crew/001-t');
   git(root, 'commit', '-qm', 'squashed');
 
@@ -391,7 +423,7 @@ test('a tree git will not remove keeps its branch, with nothing forced', () => {
   assert.ok(said.includes(`  ${path}: git would not remove it`), said.join('\n'));
   assert.ok(!said.some((l) => /delete branch|force/.test(l)), said.join('\n'));
   assert.ok(branchList(root).includes('crew/001-t'));
-  assert.equal(existsSync(join(root, cfg.log)), false);
+  assert.ok(!logged(cfg).some((e) => e.branch));
 });
 
 test('a branch -D cannot delete is reported, and never logged as forced', () => {
@@ -399,7 +431,7 @@ test('a branch -D cannot delete is reported, and never logged as forced', () => 
   const path = tree(root, '001', 'done');
   git(root, 'merge', '-q', '--squash', 'crew/001-t');
   git(root, 'commit', '-qm', 'squashed');
-  const sha = out(path, 'rev-parse', 'HEAD');
+  const sha = gitOut(path, 'rev-parse', 'HEAD');
   writeFileSync(join(root, '.git', 'refs', 'heads', 'crew', '001-t.lock'), '');
 
   const { out: said } = quiet(() => run(cfg));
@@ -411,4 +443,395 @@ test('a branch -D cannot delete is reported, and never logged as forced', () => 
     'name and sha went on record first',
   );
   assert.ok(!lines.some((e) => e.forced));
+});
+
+const taskFile = (root, id) => join(root, '.claude', 'tasks', `${id}-t.md`);
+const meta = (path) => readTask(path).meta;
+const sweep = (cfg) => quiet(() => run(cfg, ['--worktrees']));
+
+/** A repository with a real origin, and someone else's clone of it to merge from. */
+const withOrigin = (overrides = {}) => {
+  const it = bare({ archiveAfterDays: 7, ...overrides });
+  const origin = `${it.root}-origin.git`;
+  const other = `${it.root}-other`;
+  git(it.root, 'clone', '-q', '--bare', it.root, origin);
+  git(it.root, 'remote', 'add', 'origin', origin);
+  git(it.root, 'fetch', '-q', 'origin');
+  git(it.root, 'clone', '-q', origin, other);
+  return { ...it, origin, other };
+};
+
+const squashOnOrigin = ({ root, other }, branch) => {
+  git(root, 'push', '-q', 'origin', branch);
+  git(other, 'fetch', '-q');
+  git(other, 'merge', '-q', '--squash', `origin/${branch}`);
+  git(other, 'commit', '-qm', 'squashed');
+  git(other, 'push', '-q', 'origin', 'HEAD:main');
+};
+
+test('a merged ready task becomes done, dated, and its worktree goes, in one sweep', () => {
+  for (const how of ['--no-ff', '--ff-only', '--squash']) {
+    const { root, cfg } = bare({ archiveAfterDays: 7 });
+    const path = tree(root, '001', 'ready');
+    git(root, 'merge', '-q', how, 'crew/001-t');
+    if (how === '--squash') git(root, 'commit', '-qm', 'squashed');
+    sweep(cfg);
+    const { status, doneAt } = meta(taskFile(root, '001'));
+    assert.equal(status, 'done', how);
+    assert.ok(Date.now() - Date.parse(doneAt) < 60_000, doneAt);
+    assert.equal(existsSync(path), false, how);
+    assert.deepEqual(branchList(root), ['main'], how);
+    assert.ok(logged(cfg).some((e) => e.event === 'done' && e.id === '001' && e.from === 'ready'));
+  }
+});
+
+test('a ready task keeps its status and its worktree when its work is not certain to be merged', () => {
+  const { root, cfg } = bare();
+  const unmerged = tree(root, '001', 'ready');
+  const empty = tree(root, '002', 'ready', { work: false });
+  const later = tree(root, '003', 'ready');
+  commit(later, 'after-the-stamp.txt');
+  merge(root, 'crew/003-t');
+  const unstamped = tree(root, '004', 'ready');
+  clearField(taskFile(root, '004'), 'gate');
+  merge(root, 'crew/004-t');
+  const lost = tree(root, '005', 'ready');
+  setField(taskFile(root, '005'), 'gateSha', 'a'.repeat(40));
+  merge(root, 'crew/005-t');
+  // Its commits cancel out, so merging it would add nothing, though nobody did.
+  const undone = tree(root, '006', 'ready');
+  git(undone, 'revert', '--no-edit', 'HEAD');
+  stamp(taskFile(root, '006'), undone);
+
+  const { out: said } = quiet(() => run(cfg));
+  for (const [i, path] of [unmerged, empty, later, unstamped, lost, undone].entries()) {
+    assert.ok(existsSync(path), path);
+    assert.equal(meta(taskFile(root, `00${i + 1}`)).status, 'ready', path);
+  }
+  assert.equal(branchList(root).length, 7);
+  assert.ok(
+    said.some((l) => /task 002: ready, but its branch has no work of its own/.test(l)),
+    said.join('\n'),
+  );
+});
+
+test('with no start recorded, a stamp on the base branch itself is not proof of work', () => {
+  const { root, cfg } = bare();
+  const empty = tree(root, '001', 'ready', { work: false });
+  const built = tree(root, '002', 'ready');
+  for (const id of ['001', '002']) clearField(taskFile(root, id), 'startSha');
+  commit(root, 'later.txt');
+  merge(root, 'crew/002-t');
+  sweep(cfg);
+  assert.ok(existsSync(empty));
+  assert.equal(meta(taskFile(root, '001')).status, 'ready');
+  assert.equal(existsSync(built), false, 'merged with a merge commit: certain');
+});
+
+test('an empty branch rebased onto a newer base and gated there is still empty', () => {
+  const { root, cfg } = bare();
+  const path = tree(root, '001', 'ready', { work: false });
+  commit(root, 'someone-elses.txt');
+  git(path, 'rebase', '-q', 'main');
+  setField(taskFile(root, '001'), 'status', 'building');
+  for (let i = 0; i < 2; i++) {
+    const gated = quiet(() => gate({ ...cfg, root: path }, ['001']));
+    assert.equal(gated.code, 0, gated.out.join('\n'));
+  }
+  setField(taskFile(root, '001'), 'status', 'ready');
+  sweep(cfg);
+  assert.ok(existsSync(path));
+  assert.equal(meta(taskFile(root, '001')).status, 'ready');
+});
+
+test('a merge only origin has is seen by the sweep, but not fetched by hand or by a dry run', () => {
+  const it = withOrigin();
+  const { root, cfg } = it;
+  const path = tree(root, '001', 'ready');
+  squashOnOrigin(it, 'crew/001-t');
+  const before = gitOut(root, 'rev-parse', 'origin/main');
+  quiet(() => run(cfg));
+  quiet(() => run(cfg, ['--worktrees', '--dry-run']));
+  assert.equal(gitOut(root, 'rev-parse', 'origin/main'), before);
+  assert.ok(existsSync(path));
+  assert.equal(existsSync(join(root, LOCK)), false);
+
+  sweep({ ...cfg, baseBranch: 'origin/main' });
+  assert.equal(existsSync(path), false);
+  assert.equal(meta(taskFile(root, '001')).status, 'done');
+});
+
+test('with no network the sweep still finishes', () => {
+  const it = withOrigin({ land: 'merge' });
+  const path = tree(it.root, '001', 'ready');
+  merge(it.root, 'crew/001-t');
+  rmSync(it.origin, { recursive: true });
+  assert.equal(sweep(it.cfg).code, 0);
+  assert.equal(existsSync(path), false);
+});
+
+test('landing by pr, a merge into the local base alone finishes nothing; landing by merge, it does', () => {
+  const { root, cfg } = withOrigin();
+  const path = tree(root, '001', 'ready');
+  merge(root, 'crew/001-t');
+  sweep(cfg);
+  assert.ok(existsSync(path));
+  assert.equal(meta(taskFile(root, '001')).status, 'ready');
+  sweep({ ...cfg, land: 'merge' });
+  assert.equal(existsSync(path), false);
+  assert.equal(meta(taskFile(root, '001')).status, 'done');
+});
+
+/** `gh` on PATH that answers with this, or fails when it is null. */
+const withGh = (answer, fn) => {
+  const bin = join(sandbox(), 'bin');
+  mkdirSync(bin);
+  const script = answer ? `echo '${JSON.stringify(answer)}'` : 'exit 1';
+  writeFileSync(join(bin, 'gh'), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+  const { PATH } = process.env;
+  process.env.PATH = `${bin}:${PATH}`;
+  try {
+    return fn();
+  } finally {
+    process.env.PATH = PATH;
+  }
+};
+
+test('a renamed branch, squash-merged on origin with later commits on its lines, is closed off end to end', () => {
+  const it = withOrigin();
+  const { root, cfg } = it;
+  const path = tree(root, '001', 'ready');
+  const file = taskFile(root, '001');
+  git(root, 'branch', '-m', 'crew/001-t', 'fix/x');
+  setField(file, 'branch', 'fix/x');
+  setField(file, 'url', 'https://github.com/o/r/pull/7');
+  const head = gitOut(path, 'rev-parse', 'HEAD');
+  squashOnOrigin(it, 'fix/x');
+  commit(it.other, '001.txt', 'changed again\n');
+  git(it.other, 'push', '-q', 'origin', 'HEAD:main');
+
+  const merged = { state: 'MERGED', baseRefName: 'main', headRefOid: head };
+  const other = gitOut(it.other, 'rev-parse', 'HEAD~2');
+  for (const answer of [
+    null,
+    { ...merged, state: 'OPEN' },
+    { ...merged, state: 'CLOSED' },
+    { ...merged, baseRefName: 'release' },
+    { ...merged, headRefOid: other },
+    { ...merged, headRefOid: 'b'.repeat(40) },
+  ]) {
+    withGh(answer, () => sweep(cfg));
+    assert.ok(existsSync(path), JSON.stringify(answer));
+    assert.equal(meta(file).status, 'ready', JSON.stringify(answer));
+  }
+
+  withGh(merged, () => sweep(cfg));
+  assert.equal(meta(file).status, 'done');
+  assert.equal(existsSync(path), false);
+  assert.deepEqual(branchList(root), ['main']);
+  assert.ok(existsSync(file), 'not filed yet');
+
+  setField(file, 'doneAt', new Date(Date.now() - 8 * 86_400_000).toISOString());
+  sweep(cfg);
+  assert.equal(existsSync(file), false);
+  assert.ok(existsSync(join(root, '.claude', 'tasks', 'done', '001-t.md')));
+});
+
+test('a done task whose pull request cannot be asked about keeps its status and its worktree', () => {
+  const { root, cfg } = withOrigin();
+  const path = tree(root, '001', 'done');
+  setField(taskFile(root, '001'), 'url', 'https://github.com/o/r/pull/7');
+  withGh(null, () => sweep(cfg));
+  assert.equal(meta(taskFile(root, '001')).status, 'done');
+  assert.ok(existsSync(path));
+  withGh({ state: 'OPEN' }, () => sweep(cfg));
+  assert.equal(meta(taskFile(root, '001')).status, 'ready');
+  assert.ok(existsSync(path));
+});
+
+test('a task whose branch was deleted after merging still settles, by its stamp', () => {
+  const { root, cfg } = bare({ archiveAfterDays: 7 });
+  const path = tree(root, '001', 'ready');
+  merge(root, 'crew/001-t');
+  git(path, 'switch', '-q', '--detach');
+  git(root, 'branch', '-D', 'crew/001-t');
+  sweep(cfg);
+  assert.equal(meta(taskFile(root, '001')).status, 'done');
+  assert.equal(existsSync(path), false);
+});
+
+test('a detached worktree with commits of its own is kept, though its task has landed', () => {
+  const { root, cfg } = bare();
+  const path = tree(root, '001', 'ready');
+  merge(root, 'crew/001-t');
+  git(path, 'switch', '-q', '--detach');
+  commit(path, 'more.txt');
+  sweep(cfg);
+  assert.ok(existsSync(path));
+  assert.ok(branchList(root).includes('crew/001-t'));
+});
+
+test('a branch two tasks share stays until both are done', () => {
+  const { root, cfg } = bare();
+  const path = tree(root, '001', 'ready');
+  merge(root, 'crew/001-t');
+  const second = spec('002', 't', 'building').replace('crew/002-t', 'crew/001-t');
+  writeTask(root, '002-t.md', second);
+  sweep(cfg);
+  assert.ok(existsSync(path));
+  assert.ok(branchList(root).includes('crew/001-t'));
+  assert.equal(meta(taskFile(root, '002')).status, 'building');
+});
+
+test('done goes back to ready while its branch is not merged, and stays done with no branch', () => {
+  const { root, cfg } = bare();
+  const path = tree(root, '001', 'done');
+  setField(taskFile(root, '001'), 'doneAt', '2026-01-01');
+  writeTask(root, '002-t.md', spec('002', 't', 'done'));
+  sweep({ ...cfg, archiveAfterDays: 7 });
+  assert.equal(meta(taskFile(root, '001')).status, 'ready');
+  assert.equal(meta(taskFile(root, '001')).doneAt, undefined);
+  assert.equal(meta(taskFile(root, '002')).status, 'done');
+  assert.ok(existsSync(path));
+});
+
+test('an old-way copy that says done but is not merged is put back to ready in the copy that is read', () => {
+  const { root, cfg } = bare();
+  const path = workerCopy(root, '001', 'approved', 'done');
+  sweep(cfg);
+  assert.equal(meta(join(path, '.claude', 'tasks', '001-t.md')).status, 'ready');
+  assert.equal(readLiveTasks(cfg)[0].meta.status, 'ready');
+  assert.ok(existsSync(path));
+
+  merge(root, 'crew/001-t');
+  sweep({ ...cfg, archiveAfterDays: 7 });
+  assert.equal(existsSync(path), false);
+  assert.match(mainTask(root, '001'), /status: done[\s\S]*doneAt: 20[\s\S]*PASS/);
+});
+
+test("a branch renamed in main's file only is the one an old-way copy is judged by, and is kept", () => {
+  const { root, cfg } = bare({ archiveAfterDays: 7 });
+  const path = workerCopy(root, '001', 'approved', 'ready');
+  merge(root, 'crew/001-t');
+  git(root, 'branch', '-m', 'crew/001-t', 'fix/x');
+  setField(taskFile(root, '001'), 'branch', 'fix/x');
+  commit(path, 'follow-up.txt');
+  sweep(cfg);
+  assert.equal(readLiveTasks(cfg)[0].meta.status, 'ready');
+  assert.ok(existsSync(path));
+
+  git(path, 'reset', '-q', '--hard', 'HEAD~1');
+  sweep(cfg);
+  assert.equal(existsSync(path), false);
+  assert.deepEqual(branchList(root), ['main']);
+  assert.match(mainTask(root, '001'), /status: done[\s\S]*branch: fix\/x[\s\S]*PASS/);
+});
+
+test('a task is not filed while its worktree still has the copy with its stamp and notes', () => {
+  const { root, cfg } = bare();
+  const path = workerCopy(root, '001', 'approved', 'ready');
+  merge(root, 'crew/001-t');
+  writeFileSync(join(path, 'draft.txt'), 'x\n');
+  sweep(cfg);
+  assert.equal(readLiveTasks(cfg)[0].meta.status, 'done');
+  assert.ok(existsSync(taskFile(root, '001')), 'still on the board');
+
+  rmSync(join(path, 'draft.txt'));
+  sweep(cfg);
+  assert.equal(existsSync(path), false);
+  const filed = join(root, '.claude', 'tasks', 'done', '001-t.md');
+  assert.match(readFileSync(filed, 'utf8'), /status: done[\s\S]*gate: pass[\s\S]*PASS/);
+});
+
+test('the command tidy prints for a merged task it cannot prove works, an old-way copy included', () => {
+  const { root, cfg } = bare({ archiveAfterDays: 7 });
+  const path = workerCopy(root, '001', 'approved', 'ready');
+  clearField(join(path, '.claude', 'tasks', '001-t.md'), 'gate');
+  merge(root, 'crew/001-t');
+  writeFileSync(
+    join(root, '.claude', 'crew.config.json'),
+    JSON.stringify({ project: cfg.project, verify: 'true' }),
+  );
+  const { out: said } = quiet(() => run(cfg));
+  const [, args] = said.join('\n').match(/crew (task 001 set status done)/);
+  execFileSync('node', [CLI, ...args.split(' ')], { cwd: root, stdio: 'ignore' });
+  assert.equal(readLiveTasks(cfg)[0].meta.status, 'done');
+  sweep(cfg);
+  assert.ok(existsSync(path), 'done by hand is still no proof for removing it');
+});
+
+const LOCK = join(WORK_DIR, 'tidy.lock');
+
+test('two sweeps at once: one runs, the other leaves quietly, and a stale lock is taken over', async () => {
+  const { root, cfg } = bare({ archiveAfterDays: 7 });
+  const path = tree(root, '001', 'ready');
+  merge(root, 'crew/001-t');
+  mkdirSync(join(root, WORK_DIR), { recursive: true });
+  writeFileSync(join(root, LOCK), '1\n');
+  assert.equal(sweep(cfg).code, 0);
+  assert.ok(existsSync(path), 'the lock is held');
+
+  const old = new Date(Date.now() - 11 * 60_000);
+  utimesSync(join(root, LOCK), old, old);
+  writeFileSync(
+    join(root, '.claude', 'crew.config.json'),
+    JSON.stringify({ project: cfg.project, verify: 'true' }),
+  );
+  const start = () =>
+    new Promise((resolve) => {
+      spawn('node', [CLI, 'tidy', '--worktrees'], { cwd: root, stdio: 'ignore' }).on(
+        'exit',
+        resolve,
+      );
+    });
+  assert.deepEqual(await Promise.all([start(), start()]), [0, 0]);
+  assert.equal(existsSync(path), false);
+  assert.equal(existsSync(join(root, LOCK)), false);
+  assert.equal(logged(cfg).filter((e) => e.worktree === path).length, 1);
+});
+
+const days = (n) => new Date(Date.now() - n * 86_400_000);
+
+test('a done task is filed after archiveAfterDays and not before; with no date, by its file', () => {
+  const { root, cfg } = bare({ archiveAfterDays: 3 });
+  for (const id of ['001', '002', '003', '004'])
+    writeTask(root, `${id}-t.md`, spec(id, 't', 'done'));
+  setField(taskFile(root, '001'), 'doneAt', days(2).toISOString());
+  setField(taskFile(root, '002'), 'doneAt', days(4).toISOString());
+  utimesSync(taskFile(root, '003'), days(4), days(4));
+  sweep(cfg);
+  const there = (id) => existsSync(taskFile(root, id));
+  assert.deepEqual(['001', '002', '003', '004'].map(there), [true, false, false, true]);
+  sweep({ ...cfg, archiveAfterDays: null });
+  assert.ok(there('004'), 'a setting that is not a number files nothing');
+  sweep({ ...cfg, archiveAfterDays: 0 });
+  assert.equal(there('004'), false);
+});
+
+test('filing never replaces a task already filed under that name', () => {
+  const { root, cfg } = bare();
+  const filed = join(root, '.claude', 'tasks', 'done', '001-t.md');
+  mkdirSync(join(root, '.claude', 'tasks', 'done'));
+  writeFileSync(filed, 'the first one\n');
+  writeTask(root, '001-t.md', spec('001', 't', 'done'));
+  quiet(() => run(cfg));
+  assert.equal(readFileSync(filed, 'utf8'), 'the first one\n');
+  assert.ok(existsSync(taskFile(root, '001')));
+});
+
+test('a checkout holding crew tasks is never offered for removal, nor removed', () => {
+  const { root, cfg } = bare();
+  const stray = tree(root, '009', null);
+  merge(root, 'crew/009-t');
+  mkdirSync(join(stray, '.claude', 'tasks'), { recursive: true });
+  writeTask(stray, '050-t.md', spec('050', 't', 'draft'));
+  const own = tree(root, '001', 'ready');
+  merge(root, 'crew/001-t');
+  mkdirSync(join(own, '.claude', 'tasks'), { recursive: true });
+  writeTask(own, '051-t.md', spec('051', 't', 'draft'));
+
+  const { out: said } = quiet(() => run(cfg));
+  assert.ok(!said.some((l) => l.includes('git worktree remove')), said.join('\n'));
+  assert.ok(existsSync(stray));
+  assert.ok(existsSync(own));
 });

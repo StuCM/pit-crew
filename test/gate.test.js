@@ -115,3 +115,15 @@ test('the gate does not stamp a task whose new test passes on the base too', () 
   assert.equal(passed.code, 0, passed.out);
   assert.match(readFileSync(file, 'utf8'), /gate: pass/);
 });
+
+test('a stamp git no longer has fails the check rather than passing it', () => {
+  const { root, tree } = built();
+  const copy = join(tree, '.claude', 'tasks', '007-thing.md');
+  writeFileSync(
+    copy,
+    readFileSync(copy, 'utf8').replace(/gateSha: .*/, `gateSha: ${'a'.repeat(40)}`),
+  );
+  const got = check(config(root), '.claude/tasks/007-thing.md');
+  assert.equal(got.code, 1);
+  assert.match(got.out, /cannot compare the stamp/);
+});
