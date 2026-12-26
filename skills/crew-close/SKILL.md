@@ -70,10 +70,18 @@ crew tidy
 
 `crew tidy` does the clean-up, and only what is safe: it keeps the worker's
 copy of the task file (never committed, so the merge does not bring it in),
-removes the worktree if it is merged and clean, deletes the merged branch,
-marks the work closed when all its tasks are done, and files done tasks under
-`.claude/tasks/done/`, off the board. Anything it would not touch it lists
-under **Left alone**, with why; tell the person.
+removes the worktree once the task is finished, merged (a squash merge counts),
+clean and not locked, deletes the merged branch, marks the work closed when all
+its tasks are done, and files done tasks under `.claude/tasks/done/`, off the
+board. A chat starting in the main checkout removes the worktrees and branches
+by itself, so a PR that lands on GitHub is cleared once it has been pulled.
+A merged `pending-<env>` task keeps its worktree, and its task file is copied
+here so it can be signed off. Anything it would not touch it lists under **Left alone**, with why; tell the
+person.
+
+It also lists merged, clean worktrees that belong to no task of crew's, each
+with its `git worktree remove` command. It removes none of them: show the list
+to the person and remove only what they say yes to.
 
 It ends by naming the finished tasks' chats. If the task ran in its own chat
 (a card), archive it with the session-archive tool if it is available. A card

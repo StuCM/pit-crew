@@ -10,6 +10,7 @@
 // A worker session is on a task branch and must implement, so it hears
 // nothing from this.
 
+import { spawn } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { isMainCheckout } from '../lib/changes.js';
@@ -102,13 +103,29 @@ const standing = (cfg, id, source) => {
   }
 };
 
-export const run = (cfg, _args, id = null, source = null) => {
+const CLI = fileURLToPath(new URL('../cli.js', import.meta.url));
+
+// Detached and unheard: the hook's stdout is its JSON, and it has ten seconds.
+const startSweep = (root) => {
+  try {
+    spawn(process.execPath, [CLI, 'tidy', '--worktrees'], {
+      cwd: root,
+      detached: true,
+      stdio: 'ignore',
+    })
+      .on('error', () => {})
+      .unref();
+  } catch {}
+};
+
+export const run = (cfg, _args, id = null, source = null, sweep = startSweep) => {
   exportPath();
   // symbolic-ref, not rev-parse: it names the branch even before its first commit.
   const branch = git(['symbolic-ref', '--short', 'HEAD'], cfg.root)?.trim() ?? '';
   const onTask = branch.startsWith(cfg.branchPrefix);
   // A worker, in its worktree: it implements, and hears nothing from this.
-  if (onTask && !isMainCheckout(cfg.root)) return 0;
+  const inMain = isMainCheckout(cfg.root);
+  if (onTask && !inMain) return 0;
   const idText = id ? ` Your session id is ${id}.` : '';
   const additionalContext = `${onTask ? `${wrongBranch(cfg, branch)} ` : ''}${CONTEXT} ${roleText(cfg, id)} ${WORKER}${idText}${standing(cfg, id, source)}`;
   process.stdout.write(
@@ -116,5 +133,6 @@ export const run = (cfg, _args, id = null, source = null) => {
       hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext },
     })}\n`,
   );
+  if (source === 'startup' && inMain) sweep(cfg.root);
   return 0;
 };

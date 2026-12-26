@@ -62,8 +62,17 @@ directly: the session hook puts the plugin's `bin/` on PATH.
 | `crew open <id> [--print]` | the task's worktree, on its branch, in your editor (`ide` in crew.local.json) |
 | `crew preview init` / `<id>` / `group <slug>` / `main` | the one running preview: create it, or point it at a task, a group merged over the base, or the base |
 | `crew preview status` / `keep [--to <id>]` / `drop` | the edits made in the preview; fold them into the task's commits, or throw them away |
-| `crew tidy [--dry-run]` | remove merged worktrees and branches, close finished work, file done tasks under `done/` |
+| `crew tidy [--dry-run]` | remove finished tasks' worktrees and merged task branches, close finished work, file done tasks under `done/`; lists other merged, clean worktrees for you to remove |
+| `crew tidy --worktrees` | only the worktrees and branches; a chat starting in the main checkout runs this by itself |
 | `crew log <task> <event>` | append one line to the cost log |
+
+A worktree is removed only when its task is finished, its work is in the base
+branch (local or `origin/`, a squash merge included), nothing is uncommitted and
+it is not locked. Ignored files inside, such as `node_modules` or a copied
+`.env`, go with it. A merged task still `pending-<env>` keeps its worktree,
+and its task file is copied to the main checkout so it can be signed off. Each removal is a `tidy` line in `.claude/crew/log.jsonl`,
+with the sha to restore a branch from. The sweep does not fetch: a PR merged on
+GitHub counts once you have pulled or fetched.
 
 ## The memory graph
 
