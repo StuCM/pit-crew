@@ -9,10 +9,9 @@ Only the orchestrator does this. Workers never push and never deploy.
 
 ## 1. Check the status, and the stamp
 
-Read the status from `crew digest` or `crew board --json`, not from the task
-file in this checkout: that copy is the spec as approved. The worker writes
-its status and the gate stamp into its own copy, in its worktree or on its
-branch, and crew reads that one.
+Read the status from `crew digest` or `crew board --json`. For a task handed
+over before tasks had one file, they read the copy its worker is still using;
+for every other task they read the one file in this checkout.
 
 - `done` → go to step 2.
 - `pending-<env>` → ask whether it has been checked in that environment. If it
@@ -68,16 +67,13 @@ crew log .claude/tasks/<id>-<slug>.md close
 crew tidy
 ```
 
-`crew tidy` does the clean-up, and only what is safe: it keeps the worker's
-copy of the task file (never committed, so the merge does not bring it in),
-removes the worktree once the task is finished, merged (a squash merge counts),
-clean and not locked, deletes the merged branch, marks the work closed when all
+`crew tidy` does the clean-up, and only what is safe: it removes the worktree
+once the task is finished, merged (a squash merge counts), clean and not locked, deletes the merged branch, marks the work closed when all
 its tasks are done, and files done tasks under `.claude/tasks/done/`, off the
 board. A chat starting in the main checkout removes the worktrees and branches
 by itself, so a PR that lands on GitHub is cleared once it has been pulled.
-A merged `pending-<env>` task keeps its worktree, and its task file is copied
-here so it can be signed off. Anything it would not touch it lists under **Left alone**, with why; tell the
-person.
+A merged `pending-<env>` task keeps its worktree until it is signed off. Anything
+it would not touch it lists under **Left alone**, with why; tell the person.
 
 It also lists merged, clean worktrees that belong to no task of crew's, each
 with its `git worktree remove` command. It removes none of them: show the list

@@ -49,9 +49,14 @@ crew dispatch <id> --json
 
 It cuts `<worktreeDir>/<project>-<id>` on the task's `branch:` from the base
 branch (the scope hook identifies the task from that branch), copies in the
-crew config, the project brief and an uncommitted spec, sets `status:
-building` in the **worktree's** copy only, and runs `crew board` and
-`crew log <task> dispatch`.
+crew config and the project brief, sets `status: building`, and runs
+`crew board` and `crew log <task> dispatch`. The task file stays in the main
+checkout: the worker's commands read and change that one file.
+
+To restart a task whose worker crashed or was stopped, run
+`crew task <id> set status approved`, then dispatch it again: it reuses the
+worktree and the commits in it. Dispatch refuses a task that says `building`,
+so first make sure no worker is still on it.
 
 `collisions` in the result lists unmerged branches that already touch these
 files. It never stops the dispatch — stale and backup branches would block
@@ -64,7 +69,7 @@ The JSON carries `brief`, `model`, `worktree`, `command` and `card`. The brief
 is exactly this, and nothing more is added to it:
 
 ```
-Use the crew-worker skill for task .claude/tasks/<id>-<slug>.md.
+Use the crew-worker skill for task <main checkout>/.claude/tasks/<id>-<slug>.md.
 You are in a worktree; the spec is the brief.
 ```
 
@@ -87,13 +92,12 @@ three lines, nothing else:
 <brief>
 Your worktree is <worktree>. Your shell starts elsewhere: run every command as `cd <worktree> && ...` and use absolute paths under it for every Read, Edit and Write. Keep to `files:` yourself; the scope hook cannot see your branch from here.
 Spawn crew-reviewer in the foreground and wait for its verdict. Do not hand back with a round open.
-Never commit the task file; leave it updated in the worktree. Finish with `git switch --detach`.
+Change the task file only with `crew task <id> set|edit|block` and `crew review`. Finish with `git switch --detach`.
 ```
 
-Then stop. You are told when the Agent finishes; read the task file in its
-worktree (`<worktree>/<task file>`), not the Agent's report, for the status —
-a report has said `done` over a file that still said `review`. The task file
-is never committed, so `git show <branch>:<task file>` does not have it.
+Then stop. You are told when the Agent finishes; read the status from
+`crew board --json`, not the Agent's report — a report has said `done` over a
+file that still said `review`.
 
 Queue `card` with `mcp__ccd_session__spawn_task` instead only when the person
 asks to watch or steer the task in its own chat, and give `command` to paste
@@ -126,13 +130,17 @@ The task file's `status:` tells you what happened:
 - `blocked` → its `blocked-by:` says who stopped it and `blocked:` says why,
   in one line. Lead with that line, then the detail from **Review rounds**,
   and let the user settle it. Do not spawn another round to break the tie.
+  If they settle it by changing the task, `crew task <id> approve` once they
+  say yes: the gate and the scope hook hold the worker to what was last
+  approved. If the task is unchanged, `crew task <id> sendback`.
 - `blocked` with `blocked: question: …` → the reviewer doubts the group's
   approach. Show `crew work <slug>`, which lists the question, its
   evidence and the tasks it holds. Ask it as it stands, without arguing for
   the current plan: agreeing too quickly is the failure this exists to
   catch. Record the answer with `crew work <slug> answer r<n> "<answer>"`.
   If the approach holds, `crew task <id> sendback`. If it changed,
-  update the brief and the affected tasks first, then send back. Dispatch
+  update the brief and the affected tasks first, then
+  `crew task <id> approve` each one the person agrees to. Dispatch
   refuses the held tasks until the question has an answer.
 
 Re-render the board after any status change.
