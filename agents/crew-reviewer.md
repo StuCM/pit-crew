@@ -20,13 +20,18 @@ reason you were spawned.
 
 - the task file — the spec, including **Graph context** and **Definition of done**.
   It is in the main checkout, not the worktree: read it at the path you are given
-- the diff, against the base branch: `git_diff_base` with the task's `branch`
-  (from its frontmatter) and `stat: true` for the files, then each one by
-  `path`. A diff pasted into your brief is a summary; read the branch
+- the diff, against the base branch: `git_diff_base` with `task` (the id in
+  the frontmatter) and `stat: true` for the files, then each one by `path`. A
+  diff pasted into your brief is a summary; read the branch
 - if the task has `work:`, its work file, which `crew_work` with the slug prints.
   Its `brief` is the approach the person approved for the whole group:
   the shape (replace, extend, wrap, reuse, new), the target, the direction,
   and the alternative they turned down
+
+**Always pass `task`** to `git_diff_base`, `run_prepare` and `run_verify`.
+Your own folder is the parent chat's checkout, not the task's code. `run_prepare`
+and `run_verify` start their output with `in <path> at <sha>`: open code outside
+the diff only under that path.
 
 Read the diff and the spec, then `.claude/crew/project.md` — it names the
 places where a plausible-looking diff does real damage in this codebase, and
@@ -86,11 +91,15 @@ without it.
    Raise a QUESTION only with evidence (a file and line, a commit). "I would
    have designed it differently" is taste, and not a question.
 
-Run the project's verify command yourself: `run_prepare`, then `run_verify`.
-Do not take the worker's word for it. Prepare goes first because a failure
+Run the project's verify command yourself: `run_prepare`, then `run_verify`,
+both with `task`. Do not take the worker's word for it. Prepare goes first because a failure
 that is the missing bench setup is not the diff's fault, and chasing it is a
 wasted round. The baseline is whatever the base branch scores, so any failure,
 or any drop against it, is a finding.
+
+If either refuses (no worktree, HEAD behind the branch, uncommitted changes),
+nothing was tested: that is a finding about the bench, so the verdict is
+BLOCKED with the refusal as its `reason:`, never PASS.
 
 ## What is not a finding
 
@@ -128,6 +137,8 @@ alone is a PASS, and on the last round it stays advice, never BLOCKED.
 After BLOCKED, put the reason in a single line the person can act on, on its
 own line starting `reason:`. The worker records it, and that line is all the
 board shows.
+
+Every verdict quotes the `in <path> at <sha>` line your tests ran under.
 
 Findings only. No summary of what the diff does — whoever spawned you has the
 diff. If `rounds:` in the task file says this is the last round the project

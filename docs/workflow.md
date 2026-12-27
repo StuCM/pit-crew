@@ -144,6 +144,12 @@ The two skills you never call yourself are the point of the design: the worker
 owns its loop from handover to verdict, and the reviewer is spawned by the
 worker, not by you.
 
+The reviewer tests the task's own code: its tools take the task id and run in
+that task's worktree, and say where and at which commit. They refuse to run when
+there is no worktree, when it is not on the tip of the task's branch, or when it
+has uncommitted changes. Without an id, they also refuse in the checkout that
+holds the tasks while any task is building or in review.
+
 With the planning plugin installed there is one more command,
 `/pit-crew-planning:plan-init`, plus six skills that trigger by asking —
 "map this conversation", "let's work through the open threads", "turn the plan

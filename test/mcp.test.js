@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { handle } from '../src/mcp/server.js';
 import {
@@ -14,7 +14,7 @@ import {
   gitLog,
   gitShow,
 } from '../src/mcp/tools.js';
-import { sandbox } from './helpers.js';
+import { sandbox, task, writeTask } from './helpers.js';
 
 const SERVER = new URL('../src/mcp/server.js', import.meta.url).pathname;
 
@@ -175,7 +175,7 @@ test('run_verify and run_prepare run the configured commands, take no arguments,
   const root = repo();
   configured(root, { verify: 'echo verified', prepare: ['echo prepared > made.txt'] });
   const verify = TOOLS.find((t) => t.name === 'run_verify');
-  assert.deepEqual(verify.inputSchema.properties, {});
+  assert.deepEqual(Object.keys(verify.inputSchema.properties), ['task']);
   assert.match(
     verify.run(root, { command: 'touch pwned' }).text,
     /\$ echo verified\nverified\nexit 0/,
@@ -185,6 +185,82 @@ test('run_verify and run_prepare run the configured commands, take no arguments,
   assert.ok(existsSync(join(root, 'made.txt')));
   configured(root, { verify: 'echo boom; exit 3' });
   assert.match(verify.run(root).error, /boom\nexit 3$/);
+});
+
+const gitIn = (cwd, ...args) =>
+  execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], {
+    cwd,
+    encoding: 'utf8',
+  }).trim();
+
+const commit = (cwd, file, message) => {
+  writeFileSync(join(cwd, file), 'x\n');
+  gitIn(cwd, 'add', file);
+  gitIn(cwd, 'commit', '-qm', message);
+};
+
+/** A home on main, with task 007 building in its own worktree; main is past the configured base. */
+const bench = () => {
+  const root = repo();
+  gitIn(root, 'branch', 'base');
+  commit(root, 'main-only.js', 'feat: on main only');
+  writeFileSync(join(root, '.git', 'info', 'exclude'), '.claude/\nran.log\n');
+  const trees = sandbox();
+  // worktreeDir, so a detached worktree is still found by its folder.
+  configured(root, { verify: 'ls; touch ran.log', worktreeDir: trees, baseBranch: 'base' });
+  writeFileSync(join(root, '.claude', 'crew.local.json'), '{ "baseBranch": "main" }');
+  writeTask(root, '007-thing.md', task());
+  const tree = join(trees, 'T-007');
+  gitIn(root, 'worktree', 'add', '-q', tree, '-b', 'crew/007-thing', 'main');
+  // The committed configs say base; only crew.local.json makes it main.
+  configured(tree, { verify: 'ls; touch ran.log', baseBranch: 'base' });
+  writeFileSync(join(tree, '.claude', 'crew.local.json'), '{ "baseBranch": "main" }');
+  commit(tree, 'task-only.js', 'feat: the task');
+  return { root, tree };
+};
+
+test('run_verify with a task runs in its worktree, says so, and leaves the home alone', () => {
+  const { root, tree } = bench();
+  const out = tool('run_verify')(root, { task: '7' }).text;
+  assert.ok(out.startsWith(`in ${tree} at ${gitIn(tree, 'rev-parse', 'HEAD')}\n`), out);
+  assert.match(out, /task-only\.js/);
+  assert.ok(existsSync(join(tree, 'ran.log')));
+  assert.equal(existsSync(join(root, 'ran.log')), false);
+  assert.match(tool('run_prepare')(root, { task: '007' }).text, /^in .*T-007 at /);
+});
+
+test('run_verify refuses, running nothing, without a worktree at the clean tip of the branch', () => {
+  const { root, tree } = bench();
+  const refused = (args, why) => {
+    for (const name of ['run_prepare', 'run_verify'])
+      assert.match(tool(name)(root, args).error ?? '', why, name);
+    assert.equal(existsSync(join(tree, 'ran.log')), false);
+    assert.equal(existsSync(join(root, 'ran.log')), false);
+  };
+  refused({}, /pass task: 007 is building/);
+  refused({ task: '--help' }, /digits only/);
+  refused({ task: '8' }, /no task 8/);
+
+  writeFileSync(join(tree, 'loose.js'), 'x\n');
+  refused({ task: '7' }, /uncommitted changes:\n\?\? loose\.js/);
+  rmSync(join(tree, 'loose.js'));
+
+  gitIn(tree, 'switch', '-q', '--detach', 'HEAD~1');
+  refused({ task: '7' }, /not the tip of crew\/007-thing/);
+
+  gitIn(root, 'worktree', 'remove', '--force', tree);
+  refused({ task: '7' }, /no worktree/);
+  writeTask(root, '007-thing.md', task({ status: 'review' }));
+  refused({}, /pass task/);
+});
+
+test("git_diff_base with a task shows only its commits, against the worktree's base", () => {
+  const { root } = bench();
+  const out = gitDiffBase(root, { task: '7', stat: true }).text;
+  assert.match(out, /task-only\.js/);
+  assert.doesNotMatch(out, /main-only\.js/);
+  assert.match(gitDiffBase(root, { branch: 'crew/007-thing', stat: true }).text, /task-only/);
+  assert.match(gitDiffBase(root, { task: 'x' }).error, /digits only/);
 });
 
 test('long output is cut, and says how to get less', () => {

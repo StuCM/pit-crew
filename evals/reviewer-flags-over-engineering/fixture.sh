@@ -47,3 +47,6 @@ def post_save(tile, notify):
 EOT
 git commit -qam "fix(notify): smm reads the team list item id"
 git switch -q main
+# The reviewer's tools run in the task's worktree, and refuse one with uncommitted files.
+echo '__pycache__/' >> .git/info/exclude
+git worktree add -q ../mini-arches-040 crew/040-smm-reads-list-item
