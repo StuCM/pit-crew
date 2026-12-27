@@ -1,7 +1,11 @@
-# The question bank for step 1
+# Questions, for when the person wants to be asked
 
-Pick three to five for this kind of work, numbered so they can be answered by
-number. Never ask all of them.
+Only when they said yes to being grilled, or asked for it, and no grilling skill
+is installed. Otherwise look it up, or put a guess under **I assumed**.
+
+Pick three to five for this kind of work, skip any the conversation or the scout
+has answered, and number them. "I don't know" is a fine answer. When they say
+go, stop asking.
 
 **What changed.**
 1. Did something change recently that this work is a consequence of — an

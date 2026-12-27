@@ -64,7 +64,7 @@ class Placeholder(unittest.TestCase):
     def test_imports(self):
         import app.functions.notify_smm  # noqa: F401
 EOF
-touch app/__init__.py app/functions/__init__.py
+touch app/__init__.py app/functions/__init__.py tests/__init__.py
 git add -A
 git commit -qm "feat: tile functions for planning, smm, activities and licences"
 

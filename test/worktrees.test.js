@@ -264,7 +264,7 @@ test('approving a group keeps what each of its tasks said', () => {
     join(root, '.claude', 'crew', 'work', 'smm.json'),
     JSON.stringify({
       brief: { shape: 'new', direction: 'x', rejected: ['none considered'] },
-      challenge: { skipped: 'small' },
+      challenge: { verdict: 'HOLDS' },
     }),
   );
   ok(crew(root, ['work', 'smm', 'approve']));

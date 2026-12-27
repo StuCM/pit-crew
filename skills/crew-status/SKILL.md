@@ -9,9 +9,10 @@ Cheap and mechanical. Start from the digest — do not read task bodies, and do
 not spawn anything.
 
 A `ready` task that has not been landed (it has no `url:`, and still has its
-worktree) finished in its own chat, or its chat was closed. If you are the
-coordinator or its lead, run `crew land <id>` for it, as
-`/crew:crew-run` step 6 says, before you report. Land nothing from a side chat.
+worktree) finished in its own chat, or its chat was closed. If this chat led the
+work, or is the coordinator, or nobody leads it, run `crew land <id>` for it, as
+`/crew:crew-run` step 6 says, before you report. Leave work another chat leads
+to that chat.
 
 ```sh
 crew digest
@@ -27,11 +28,17 @@ crew board
 git worktree list
 ```
 
+For the approved tasks that wait for another to be merged:
+
+```sh
+grep -A4 '^after:' .claude/tasks/*.md
+```
+
 The board is generated from the task files' frontmatter, so it cannot drift
 from what the sessions have actually written. A status it marks *(unknown)* is
 a typo in a task file, not a new state.
 
-Then, in a couple of lines each, the three things the user actually wants:
+Then, in a couple of lines each, the things the user actually wants:
 
 - **Waiting on them** — specs in `draft` needing approval, tasks that are
   `ready` and wait on their branch or in a pull request to be merged, anything in a
@@ -40,6 +47,10 @@ Then, in a couple of lines each, the three things the user actually wants:
   category they can act on right now.
 - **In flight** — what is building or in review, and whether it has been
   sitting longer than it should.
+- **Waiting on a merge** — each approved task whose `after:` names one that is
+  not `done`, and which. If that one is `ready`, merging it is the person's to
+  do: say so under **Waiting on them**. If all it names are `done` and this chat
+  leads the work, start it, as `/crew:crew-run` says.
 - **Next** — what you would pick up, and why. Ground it in the project's
   backlog order rather than in what looks easiest.
 
