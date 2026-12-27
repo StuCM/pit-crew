@@ -12,7 +12,7 @@ import {
 } from '../src/commands/work.js';
 import { frontmatter } from '../src/lib/task.js';
 import { WORK_DIR } from '../src/lib/wall.js';
-import { config, sandbox, writeTask } from './helpers.js';
+import { CARD, config, sandbox, writeTask } from './helpers.js';
 
 const spec = (id, status, extra = '') => `---
 id: ${id}
@@ -24,7 +24,8 @@ ${extra}files:
 ---
 
 # Task ${id}
-`;
+
+${CARD}`;
 
 const BRIEF = {
   shape: 'replace',
@@ -323,4 +324,24 @@ test("a work's card still shows its tasks once they are filed", () => {
   const at = (text) => out.findIndex((l) => l.includes(text));
   assert.ok(at('024  done') > 0, out.join('\n'));
   assert.ok(at('024  done') < at('025  draft'));
+});
+
+test('one draft without a card refuses the whole group, and no file changes', () => {
+  const { root, cfg, paths } = setup({ brief: BRIEF, challenge: { skipped: 'small' } });
+  writeFileSync(paths[1], readFileSync(paths[1], 'utf8').replace(CARD, ''));
+  const files = [...paths, join(root, WORK_DIR, 'smm.json')];
+  const read = () => files.map((f) => readFileSync(f, 'utf8'));
+  const before = read();
+  const { code, err } = call(cfg, ['smm', 'approve']);
+  assert.equal(code, 1);
+  assert.match(err.join('\n'), /task 025: it has no `## Card`.*crew task 025 write/);
+  assert.deepEqual(read(), before);
+});
+
+test("the group's view shows each draft's card, and one line for the rest", () => {
+  const { cfg } = setup({ brief: BRIEF });
+  const { out } = call(cfg, ['smm']);
+  const line = '      **What changes:** holding OK opens a menu.';
+  assert.equal(out.filter((l) => l === line).length, 2, 'two drafts, none for the blocked task');
+  assert.equal(out[out.findIndex((l) => l.startsWith('  024 ')) + 2], line);
 });

@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { fillTemplate, reserveId, run } from '../src/commands/task.js';
 import { loadSchema, validate } from '../src/lib/schema.js';
 import { frontmatter } from '../src/lib/task.js';
+import { cardProblems } from '../src/lib/wall.js';
 import { config, sandbox, writeTask } from './helpers.js';
 
 const CLI = new URL('../src/cli.js', import.meta.url).pathname;
@@ -50,6 +51,11 @@ test('a new task takes the next id after every task and reservation, and fills t
   assert.equal(meta.part, undefined, 'the part placeholder is removed');
   assert.match(text, /^# SMM labels read references$/m);
   assert.deepEqual(validate(loadSchema('task'), meta), []);
+  assert.match(text, /^# SMM labels read references\n\n## Card\n/m, 'it opens with the card');
+  assert.match(text, /^# Build notes\n\n## Goal\n/m);
+  const problems = cardProblems({ text });
+  assert.equal(problems.length, 5, 'each line of a new card is still to be written');
+  for (const problem of problems) assert.match(problem, /placeholder/);
 
   quiet(() => run(cfg, ['new', 'next']));
   const second = frontmatter(readFileSync(join(root, '.claude/tasks/009-next.md'), 'utf8'));

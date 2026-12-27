@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { run } from '../src/commands/task.js';
 import { frontmatter, setField } from '../src/lib/task.js';
-import { config, sandbox, writeTask } from './helpers.js';
+import { CARD, config, sandbox, writeTask } from './helpers.js';
 
 const SPEC = (status = 'draft') => `---
 id: 007
@@ -18,6 +18,7 @@ files:
 
 # A thing
 
+${CARD}
 ## Goal
 Holding OK opens a menu.
 
@@ -327,4 +328,57 @@ test('approving dates the approval, in the task and in the copy kept of it', () 
   assert.ok(Date.now() - Date.parse(approvedAt) < 60_000, approvedAt);
   const kept = readFileSync(join(root, '.claude/crew/approved/007.md'), 'utf8');
   assert.equal(frontmatter(kept).approvedAt, approvedAt);
+});
+
+test('a draft with no card, a placeholder line or too long a card is refused, and kept a draft', () => {
+  const cases = [
+    [CARD, '', /task 007: it has no `## Card`.*crew task 007 write/],
+    ["**Won't do:** a second menu.", '', /no \*\*Won't do:\*\* line/],
+    ['hold OK.', '<what to do>', /\*\*How to check:\*\* line is still the template's placeholder/],
+    ['nothing.', 'word '.repeat(150), /its card is \d+ words, over 150/],
+  ];
+  for (const [old, now, reason] of cases) {
+    const { cfg, path, root } = setup();
+    const spec = SPEC().replace(old, now);
+    writeFileSync(path, spec);
+    const { code, err } = call(cfg, ['007', 'approve']);
+    assert.equal(code, 1, err.join('\n'));
+    assert.match(err.join('\n'), reason);
+    assert.equal(readFileSync(path, 'utf8'), spec);
+    assert.equal(existsSync(join(root, '.claude/crew/approved/007.md')), false);
+  }
+});
+
+test('a draft with no card cannot be set approved; a task being built can be', () => {
+  const draft = setup();
+  writeFileSync(draft.path, SPEC().replace(CARD, ''));
+  const { code, err } = call(draft.cfg, ['007', 'set', 'status', 'approved']);
+  assert.equal(code, 1);
+  assert.match(err[0], /it has no `## Card`/);
+  assert.equal(statusOf(draft.path), 'draft');
+
+  const restart = setup('building');
+  writeFileSync(restart.path, SPEC('building').replace(CARD, ''));
+  assert.equal(call(restart.cfg, ['007', 'set', 'status', 'approved']).code, 0);
+  assert.equal(statusOf(restart.path), 'approved');
+});
+
+test('a task approved before cards existed can be approved again without one', () => {
+  for (const status of ['approved', 'blocked']) {
+    const { cfg, path } = setup(status);
+    writeFileSync(path, SPEC(status).replace(CARD, ''));
+    assert.equal(call(cfg, ['007', 'approve']).code, 0);
+    assert.equal(statusOf(path), 'approved');
+  }
+});
+
+test('card prints the title and the card, and nothing else', () => {
+  const { cfg, path } = setup();
+  const { code, out } = call(cfg, ['007', 'card']);
+  assert.equal(code, 0);
+  assert.deepEqual(out, [
+    `A thing\n\n${CARD.replace('## Card\n', '').replace('\n# Build notes\n', '').trim()}`,
+  ]);
+  writeFileSync(path, SPEC().replace(CARD, ''));
+  assert.match(call(cfg, ['007', 'card']).err[0], /has no `## Card`/);
 });

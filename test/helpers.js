@@ -30,6 +30,21 @@ export const writeTask = (root, name, body) => {
   return path;
 };
 
+/** A card a draft can be approved with. */
+export const CARD = `## Card
+**What changes:** holding OK opens a menu.
+
+**How to check:** hold OK.
+
+**I assumed:** nothing.
+
+**Won't do:** a second menu.
+
+**Files:** one source file.
+
+# Build notes
+`;
+
 export const task = ({ status = 'building', files = ['src/a.ts'], extra = '' } = {}) =>
   `---
 id: 007

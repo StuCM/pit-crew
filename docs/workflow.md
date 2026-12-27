@@ -5,8 +5,11 @@ Who does what, once crew is installed ([getting-started.md](getting-started.md))
 ## The chats
 
 - **You.** One gate is always yours: approving a spec (or a piece of work's
-  card). What happens to finished work is a setting, `land`, so everything after
-  the approval can run unattended. You also
+  card). Every task opens with a **card** of five short lines (what changes, how
+  to check, what was assumed, what it won't do, files), and that is what you
+  approve; `crew task <id> card` shows it, and the build notes under it are for
+  the worker. What happens to finished work is a setting, `land`, so everything
+  after the approval can run unattended. You also
   answer what the challenger and the reviewer raise, and decide what goes
   next.
 - **The coordinator**, one chat per repository (`crew coordinator claim

@@ -106,8 +106,8 @@ Two rules:
 - Never push, never merge, never deploy. `crew preflight <env>` says what
   this machine can prove. If a deploy command fails, that is the bench, not a
   bug — do not try to fix it.
-- Never edit the spec's Goal, Approach, Out of scope or Definition of done.
-  crew kept what the person approved: the gate fails if `files:`, `red:` or
+- Never edit the spec's Card, Goal, Approach, Out of scope or Definition of
+  done. crew kept what the person approved: the gate fails if `files:`, `red:` or
   the Definition of done differ from it.
 
 ## How to write
