@@ -35,6 +35,7 @@ const USAGE = `crew — a task loop for agents
   crew log <task> <event>   append one line to the cost log
   crew task new <slug>      write the next task file, with an id no other chat can take
   crew task <id> <change>   set status|model|env, approve, or edit (JSON on stdin)
+  crew task <id> card       the title and card, what the person approves
   crew work [slug]          a piece of work's decision card and tasks
   crew work <slug> approve  approve the card and every draft task in it
   crew work <slug> decide   record a decision the person made, when they make it

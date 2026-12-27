@@ -15,20 +15,29 @@ files:
 
 # <Title — what changes, in the user's terms>
 
+## Card
+<!-- All the person reads to approve this task, under 150 words. For someone who
+     has not seen the code: no jargon, no task ids, file names only on the last
+     line. Write it last. -->
+**What changes:** <what is different afterwards, for the person using it>
+
+**How to check:** <what to do, and what you should see>
+
+**I assumed:** <each choice made here that nobody stated>
+
+**Won't do:** <what someone might expect from this and will not get>
+
+**Files:** <how many, and which parts of the project>
+
+# Build notes
+
 ## Goal
 One or two sentences. What is different afterwards, from the outside.
-
-## Why now
-Which backlog item or decision this serves. One line.
 
 ## Background
 <!-- What the person told /crew:crew-spec that the code does not say: what
      changed recently, a fix like this done before, the cause they suspect.
      Their words where they were precise. `None given.` if they had nothing. -->
-
-## Assumed
-<!-- Every decision in the Approach that neither the person nor the scout's
-     [code] or [git] evidence settled, one line each. Approval starts here. -->
 
 ## Existing work
 <!-- `crew collisions <this file>`, verbatim, plus one line on what you make

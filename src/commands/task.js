@@ -9,7 +9,7 @@ import { branchTip } from '../lib/git.js';
 import { findTask } from '../lib/handover.js';
 import { clearField, frontmatter, readTask, readTasks, setField } from '../lib/task.js';
 import { loadSchema, validate } from '../lib/schema.js';
-import { taskView } from '../lib/wall.js';
+import { cardOf, cardRefusal, taskView } from '../lib/wall.js';
 import { run as logEvent } from './log.js';
 import { run as renderBoard } from './board.js';
 import { templateText } from './init.js';
@@ -23,6 +23,7 @@ export const BLOCKERS = ['worker', 'reviewer', 'rounds', 'scope', 'challenger', 
 
 const USAGE = `usage: crew task new <slug> [--work <slug>] [--title <title…>]
        crew task <id> set <status|model|env> <value>
+       crew task <id> card       (the title and the card, nothing else)
        crew task <id> approve    (again after changing an approved or blocked one)
        crew task <id> signoff    (from a pending-<env> status)
        crew task <id> sendback   (from blocked)
@@ -218,6 +219,12 @@ export const run = (cfg, [id, verb, ...rest] = [], input) => {
   if (!id || !verb) return refuse(USAGE);
   const task = findTask(cfg, id);
   if (!task) return refuse(`no task ${id}`);
+  if (verb === 'card') {
+    const card = cardOf(task);
+    if (!card) return refuse(`task ${task.id} has no \`## Card\``);
+    console.log(`${task.title}\n\n${card}`);
+    return 0;
+  }
   if (task.filed) return refuse(`task ${task.id} is done and filed as ${task.file}`);
 
   if (verb === 'set') {
@@ -228,6 +235,10 @@ export const run = (cfg, [id, verb, ...rest] = [], input) => {
     else {
       const why = value === 'done' ? notMerged(cfg, task) : null;
       if (why) return refuse(why);
+      // Setting a draft approved is approving it; a restart from `building` is not.
+      const approving = value === 'approved' && task.meta.status === 'draft';
+      const uncarded = approving ? cardRefusal(task) : [];
+      if (uncarded.length) return refuse(uncarded.join('\ntask: '));
       setStatus(task.path, value);
       const copy = value === 'done' && inFlightCopy(cfg, task);
       if (copy && copy !== task.path) setStatus(copy, value);
@@ -237,6 +248,9 @@ export const run = (cfg, [id, verb, ...rest] = [], input) => {
       return refuse(`task is ${task.meta.status}, not draft, approved or blocked`);
     const open = unanswered(cfg, task);
     if (open) return refuse(open);
+    // Only a draft: a task approved before cards existed carries on without one.
+    const wrong = task.meta.status === 'draft' ? cardRefusal(task) : [];
+    if (wrong.length) return refuse(wrong.join('\ntask: '));
     markApproved(task.path);
     setField(task.path, 'approvedAt', new Date().toISOString());
     if (!saveApproved(cfg, task))

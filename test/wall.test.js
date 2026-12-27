@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import {
   agentArgs,
+  cardOf,
   fixerArgs,
   items,
   listDir,
@@ -13,8 +14,10 @@ import {
   safePath,
   sections,
   snapshot,
+  taskView,
 } from '../src/lib/wall.js';
-import { config, sandbox, writeTask } from './helpers.js';
+import { readTask } from '../src/lib/task.js';
+import { CARD, config, sandbox, writeTask } from './helpers.js';
 
 const spec = `---
 id: 024
@@ -133,4 +136,15 @@ test('the fixer may run crew gate directly, and still through npx for older spec
   const args = fixerArgs(agent);
   assert.ok(args.includes('Bash(crew gate:*)'));
   assert.ok(args.includes('Bash(npx crew gate:*)'));
+});
+
+test('the view carries the card, and takes what was assumed from it without a section', () => {
+  const root = sandbox();
+  const old = writeTask(root, '024-smm.md', spec);
+  assert.deepEqual(taskView(root, readTask(old)).assumed, ['the helper takes the old shape']);
+  const carded = writeTask(root, '025-x.md', `---\nid: 025\n---\n\n# X\n\n${CARD}\n## Goal\n`);
+  const view = taskView(root, readTask(carded));
+  assert.equal(view.card, cardOf(readTask(carded)));
+  assert.match(view.card, /^\*\*What changes:\*\*[\s\S]*one source file\.$/);
+  assert.deepEqual(view.assumed, ['nothing.']);
 });

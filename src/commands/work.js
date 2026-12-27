@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { statuses } from '../lib/config.js';
 import { loadSchema, validate } from '../lib/schema.js';
 import { readTasks, setField } from '../lib/task.js';
-import { readWorks, WORK_DIR } from '../lib/wall.js';
+import { cardOf, cardRefusal, readWorks, WORK_DIR } from '../lib/wall.js';
 import { DONE_DIR, mainRoot, saveApproved } from '../lib/worktrees.js';
 import { run as logEvent } from './log.js';
 import { run as renderBoard, waitReason } from './board.js';
@@ -273,6 +273,8 @@ export const card = (cfg, work, tasks) => {
       known[status]?.waitsOnUser && status !== 'draft' ? ` — ${waitReason(t, known)}` : '';
     const pilot = String(work.pilot ?? '') === t.id ? '  ★ pilot' : '';
     out.push(`  ${t.id}  ${status.padEnd(9)} ${t.title}${pilot}${why}`);
+    const text = status === 'draft' ? cardOf(t) : '';
+    if (text) out.push('', ...text.split('\n').map((line) => (line ? `      ${line}` : '')), '');
   }
   return out;
 };
@@ -443,6 +445,12 @@ export const run = (config, [slug, verb, ...rest] = [], input) => {
     return 1;
   }
   const drafts = tasks.filter((t) => t.meta.status === 'draft');
+  const uncarded = drafts.flatMap((t) => cardRefusal(t));
+  if (uncarded.length) {
+    console.error(`work: ${slug} is not ready to approve:`);
+    for (const line of uncarded) console.error(`  - ${line}`);
+    return 1;
+  }
   for (const t of drafts) {
     setField(t.path, 'status', 'approved');
     logEvent(cfg, [t.path, 'spec']);

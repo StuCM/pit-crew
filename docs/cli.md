@@ -29,11 +29,11 @@ directly: the session hook puts the plugin's `bin/` on PATH.
 
 | | |
 |---|---|
-| `crew work <slug>` | its decision card (shape, direction, the road not taken, the challenge) and its tasks in build order |
+| `crew work <slug>` | its decision card (shape, direction, the road not taken, the challenge) and its tasks in build order, each draft with its card |
 | `crew work <slug> lead <session-id> [--force]` / `release` | make a chat this work's lead; one lead per work, one work per lead |
 | `crew work <slug> decide <text> [--why <why>] [--replaces <d1\|b1>]` | record a decision as the person makes it |
 | `crew work <slug> answer <c1\|r1> <answer>` | the person's answer to a challenge point or a raised question |
-| `crew work <slug> approve` | approve the card and every draft task in it; refuses while a challenge point is unanswered |
+| `crew work <slug> approve` | approve the card and every draft task in it; refuses while a challenge point is unanswered, or a draft's card is missing, unfinished or over 150 words |
 | `crew work <slug> order <id,…>` / `pilot <id\|none>` | the build order, and the one task built first while the rest wait |
 | `crew park <text> [--from <slug>]` / `list` / `drop <id>` / `promote <id>` | a tangent kept without making it a task |
 
@@ -43,7 +43,8 @@ directly: the session hook puts the plugin's `bin/` on PATH.
 |---|---|
 | `crew task new <slug> [--work <slug>] [--title <title>]` | write the next task file, with an id no other chat can take |
 | `crew spec-template` | the task template |
-| `crew task <id> approve` / `set <status\|model\|env> <value>` | approve it, or set one field; `done` is refused while the task's branch is not merged |
+| `crew task <id> card` | the title and the card, nothing else |
+| `crew task <id> approve` / `set <status\|model\|env> <value>` | approve it (a draft needs a finished card), or set one field; `done` is refused while the task's branch is not merged |
 | `crew task <id> signoff` / `sendback` | sign off a `pending-<env>` task (`ready`, or `done` if it is merged), or send a blocked one back to build |
 | `crew task <id> edit` | change the spec from JSON on stdin: `{"old","new"}` or `{"section","append"}` |
 | `crew task <id> write` | replace a draft spec with the markdown on stdin, checked against the task schema |

@@ -233,7 +233,10 @@ crew task new <slug> --work <work slug> --title <what changes, in the user's ter
 It prints the file it wrote, with the id, slug, branch and work filled in.
 Never choose the number yourself: other chats may be writing specs at the same
 time, and the command is what keeps two of them from taking one id. Fill every
-section. The Definition of done is
+section, the build notes first and the **Card** above them last. The card is
+all the person reads to approve: write it for someone who has not seen the
+code, with no jargon, no task ids and no file names outside its **Files** line,
+in under 150 words. The Definition of done is
 the one that matters most: the reviewer executes it literally, so nothing in it
 may be a matter of taste. Each item must be checkable by someone who was not in
 this conversation.
@@ -285,35 +288,33 @@ crew work <slug>
 ```
 
 It prints the shape, direction, the rejected road, what came from them and
-what was only explored, the challenge points, and every task with its state.
+what was only explored, the challenge points, and every task with its state,
+each draft with its card. Show them in the chat, as printed.
 Put the open challenge points to them as numbered questions, and write each
-answer into its `answer`. Then say the tasks are there to skim or reorder, and
-ask for a yes to the card. On yes:
+answer into its `answer`. Then say the tasks can be reordered, and ask for a
+yes to the cards. On yes:
 
 ```sh
 crew work <slug> approve
 ```
 
-It refuses while a challenge point has no answer, or the brief lacks a shape,
-target, direction or rejected road. It approves every draft task in the group
+It refuses while a challenge point has no answer, the brief lacks a shape,
+target, direction or rejected road, or a draft's card is missing, unfinished or
+over 150 words. It approves every draft task in the group
 and logs each one. Go straight on to `/crew:crew-run <slug>`, which runs
 them in the card's order. Approval is the go-ahead to build: do not ask
 whether to start.
 
-**A lone task without a work file** is approved as before:
+**A lone task without a work file** is approved on its card. Show what this
+prints, in the chat, and ask for a yes to it:
 
-Do not open with the whole spec and a yes/no question. That asks the person
-to find the gaps themselves, and they will skim it. Lead with what they can
-check in thirty seconds:
+```sh
+crew task <id> card
+```
 
-- the Goal, in one sentence
-- `files:`
-- **what you assumed**: every decision in the Approach that neither the
-  person nor the scout's `[code]` or `[git]` evidence settled, one line each
-- anything the scout marked `unverified` that the spec relies on
-
-Then ask about those points, not about the spec in general. The full file is
-there for anyone who wants it.
+Every decision nobody settled, and anything the scout marked `unverified` that
+the spec relies on, belongs under **I assumed**. The build notes are there for
+anyone who wants them.
 
 **Do not spawn a worker until they say yes.** They asked for this gate for a
 reason: a wrong spec is the most expensive thing in the system, and it is

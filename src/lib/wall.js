@@ -58,6 +58,39 @@ export const sections = (text) => {
   return out;
 };
 
+// The five labelled lines of a card, the part of a task the person approves.
+const CARD_LINES = ['What changes', 'How to check', 'I assumed', "Won't do", 'Files'];
+const CARD_WORDS = 150;
+
+/** The task's card, or ''. Cut at `# Build notes`, which `sections` would take in. */
+export const cardOf = (task) => (sections(task.text).Card ?? '').split(/^# /m)[0].trim();
+
+/** One labelled line of a card, with the lines it wraps onto. */
+export const cardLine = (card, label) =>
+  new RegExp(`^\\*\\*${label}:\\*\\*[ \\t]*(.+(?:\\n(?!\\*\\*).+)*)`, 'm').exec(card)?.[1].trim();
+
+/** What keeps the card from being approved; empty when nothing does. */
+export const cardProblems = (task) => {
+  const card = cardOf(task);
+  if (!card) return ['it has no `## Card`'];
+  const out = [];
+  for (const label of CARD_LINES) {
+    const text = cardLine(card, label);
+    if (!text) out.push(`its card has no **${label}:** line`);
+    else if (/^<[\s\S]*>$/.test(text))
+      out.push(`its **${label}:** line is still the template's placeholder`);
+  }
+  const words = card.split(/\s+/).length;
+  if (words > CARD_WORDS) out.push(`its card is ${words} words, over ${CARD_WORDS}`);
+  return out;
+};
+
+/** Why a draft cannot be approved, one line each with how to fix it; empty when it can. */
+export const cardRefusal = (task) =>
+  cardProblems(task).map(
+    (problem) => `task ${task.id}: ${problem} — add or fix it with \`crew task ${task.id} write\``,
+  );
+
 /** The items of a markdown list, or the body as one item if it is prose. */
 export const items = (body = '') => {
   // A bare `-` is the template's empty list item, not content.
@@ -87,6 +120,8 @@ export const mentions = (root, text) => {
 /** One task as the pit wall draws it. */
 export const taskView = (root, task) => {
   const part = sections(task.text);
+  const card = cardOf(task);
+  const assumed = items(part.Assumed);
   const files = declaredFiles(task).map((path) => {
     const full = safePath(root, path);
     return { path, exists: Boolean(full && existsSync(full)) };
@@ -108,7 +143,8 @@ export const taskView = (root, task) => {
     files,
     goal: part.Goal ?? '',
     background: part.Background ?? '',
-    assumed: items(part.Assumed),
+    card,
+    assumed: assumed.length ? assumed : items(cardLine(card, 'I assumed')),
     approach: items(part.Approach),
     outOfScope: items(part['Out of scope']),
     done: items(part['Definition of done']),

@@ -51,7 +51,10 @@ without it.
    nobody independent has checked them. A test that restates the
    implementation, that would pass with the feature removed, or that asserts
    something is *absent* and so passes on nothing, is a finding.
-4. **Scope creep.** Compare against **Out of scope**. The gate already caught
+4. **The card and scope creep.** The **Card** is what the person approved: a
+   promise on it, or in the build notes under it, that the other does not
+   share or the diff does not keep, is a finding.
+   Compare against **Out of scope**. The gate already caught
    stray *files*; you are looking for stray *behaviour* in permitted files.
    If the task has a `part:`, call `crew_plan` with the task file and check the
    diff against that part's **not** list and its neighbours. Behaviour that

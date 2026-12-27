@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { contractChanges } from '../src/commands/gate.js';
 import { taskForBranch } from '../src/lib/roles.js';
 import { mainRoot } from '../src/lib/worktrees.js';
-import { config, sandbox, writeTask } from './helpers.js';
+import { CARD, config, sandbox, writeTask } from './helpers.js';
 
 const CLI = new URL('../src/cli.js', import.meta.url).pathname;
 const env = { ...process.env, CREW_TASK: '' };
@@ -30,6 +30,7 @@ files:
 
 # A thing
 
+${CARD}
 ## Definition of done
 - [ ] a.txt says two
 
