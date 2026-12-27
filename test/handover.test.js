@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { dispatch } from '../src/commands/dispatch.js';
 import { findTask } from '../src/lib/handover.js';
@@ -239,6 +239,87 @@ test('a pilot holds the rest of its group until it is ready', () => {
   );
   assert.equal(dispatch(cfg, findTask(cfg, '8')).ok, true);
 });
+
+/** Task 007 as given, with an approved 008 whose `after:` is `after`. */
+const waiting = (after, status = 'done') => {
+  const it = fixture({ status });
+  writeTask(
+    it.root,
+    '008-next.md',
+    task({ status: 'approved', files: ['src/b.ts'], extra: `after: ${after}\n` })
+      .replace('id: 007', 'id: 008')
+      .replace('crew/007-thing', 'crew/008-next'),
+  );
+  it.dispatch = (options) => dispatch(it.cfg, findTask(it.cfg, '8'), options);
+  return it;
+};
+
+test('a task waits until every task in its after: is done, and --force overrides', () => {
+  const { root, file, dispatch: next } = waiting('007', 'ready');
+  const held = next();
+  assert.equal(held.ok, false);
+  assert.match(held.reason, /waits for 007 \(ready\)/);
+  assert.equal(existsSync(join(root, 'p-008')), false);
+  assert.equal(statusOf(join(root, '.claude', 'tasks', '008-next.md')), 'approved');
+
+  writeFileSync(file, readFileSync(file, 'utf8').replace('status: ready', 'status: done'));
+  assert.equal(next().ok, true);
+  assert.equal(waiting('007', 'ready').dispatch({ force: true }).ok, true);
+});
+
+test('after: takes a list, counts a filed task as done, and refuses an unknown id', () => {
+  const it = waiting('\n  - 007\n  - 099');
+  const refused = it.dispatch();
+  assert.equal(refused.ok, false);
+  assert.match(refused.reason, /names 099, and there is no such task/);
+
+  const filed = waiting('\n  - 007');
+  mkdirSync(join(filed.root, '.claude', 'tasks', 'done'));
+  renameSync(filed.file, join(filed.root, '.claude', 'tasks', 'done', '007-thing.md'));
+  assert.equal(filed.dispatch().ok, true);
+});
+
+for (const how of ['merge', 'squash'])
+  test(`a local base behind the ${how} of the work it needs is refused until it is updated`, () => {
+    const { root, file, dispatch: next } = waiting('007');
+    const origin = `${root}-origin.git`;
+    sh(root, 'clone', '-q', '--bare', root, origin);
+    sh(root, 'remote', 'add', 'origin', origin);
+    sh(root, 'switch', '-qc', 'crew/007-thing');
+    writeFileSync(join(root, 'src', 'a.ts'), 'two\n');
+    sh(root, 'commit', '-qm', 'feat: two', 'src/a.ts');
+    const gateSha = sh(root, 'rev-parse', 'HEAD');
+    writeFileSync(
+      file,
+      readFileSync(file, 'utf8').replace('files:', `gateSha: ${gateSha}\nfiles:`),
+    );
+
+    // Merged on origin, as a pull request is: this checkout has not fetched it.
+    const github = `${root}-github`;
+    sh(root, 'push', '-q', 'origin', 'crew/007-thing');
+    sh(root, 'clone', '-q', origin, github);
+    const as = ['-c', 'user.name=t', '-c', 'user.email=t@t'];
+    if (how === 'merge') sh(github, ...as, 'merge', '-q', '--no-ff', 'origin/crew/007-thing');
+    else {
+      sh(github, 'merge', '-q', '--squash', 'origin/crew/007-thing');
+      sh(github, ...as, 'commit', '-qm', 'feat: two (#1)');
+    }
+    sh(github, 'push', '-q', 'origin', 'main');
+    sh(root, 'stash', '-q');
+    sh(root, 'switch', '-q', 'main');
+    sh(root, 'stash', 'pop', '-q');
+
+    const behind = next();
+    assert.equal(behind.ok, false);
+    assert.match(behind.reason, /main is behind origin and may lack the work of 007.*update main/);
+    assert.equal(existsSync(join(root, 'p-008')), false);
+
+    sh(root, 'merge', '-q', '--ff-only', 'origin/main');
+    // Origin moving on elsewhere does not matter.
+    sh(github, ...as, 'commit', '-q', '--allow-empty', '-m', 'chore: other');
+    sh(github, 'push', '-q', 'origin', 'main');
+    assert.equal(next().ok, true);
+  });
 
 test('dispatch records the commit a new branch starts at, and keeps it when the branch is reused', () => {
   const { root, file } = fixture();
