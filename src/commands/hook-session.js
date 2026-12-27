@@ -23,8 +23,8 @@ import { ledBy, mainRoot } from './work.js';
 
 export const CONTEXT = [
   'This repository uses crew (.claude/crew.config.json).',
-  'Before changing any code for a bug fix, feature or other change, load the crew:crew-spec skill and follow it, however small the change looks.',
-  'It decides whether the work is done inline or gets a card the person approves first.',
+  'When the person wants a bug fixed, a feature added or anything else changed, load the crew:crew-spec skill before you search, read or edit any code, however small the change looks, and also when they only want it looked into first.',
+  'It decides whether the work is done inline or gets a card the person approves first, and it sends a scout to do the looking.',
   'A question about how the code works needs no skill: answer it.',
 ].join(' ');
 

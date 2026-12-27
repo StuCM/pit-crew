@@ -1,6 +1,6 @@
 ---
 name: crew-spec
-description: Take a piece of work from a request to a card the person approves, before any code changes. Use in a crew repository whenever the user asks for a bug to be fixed, a feature added or something changed, even a small one, and before editing code for it; also for "spec this", "let's plan X", a backlog item, or tickets to build from. Not for questions about how existing code already works.
+description: Take a piece of work from a request to a card the person approves, before any code changes. Use in a crew repository whenever the user asks for a bug to be fixed, a feature added or something changed, even a small one, before searching, reading or editing code for it, and also when they only want it scouted or looked into first; also for "spec this", "let's plan X", a backlog item, or tickets to build from. Not for questions about how existing code already works.
 ---
 
 # From a request to a card
@@ -62,6 +62,11 @@ If this chat still leads finished work, release that first:
 would give different cards. Every other unknown goes under **I assumed**: the
 scout's **Open** and **Needed more** lines, anything `unverified` the spec
 relies on, and each choice nobody stated.
+
+**A fact only they have does not hold the card up**, such as a new id that is
+nowhere in the code. Write the card without it, say on it that it is needed,
+and ask for it under the card, in step 5. The same goes for whether to include
+something extra: assume, and let them correct it.
 
 Keep what the person **stated** apart from what they **floated**. "Maybe it
 should be a helper?" is thinking aloud: it goes in the brief's `exploring`, and
@@ -159,8 +164,8 @@ crew work <slug>
 ```
 
 Show what it prints, in the chat, as printed: the decision, the challenge
-points and each task's card. Under it, number only the points still open. Then
-ask for a yes. **Nothing is built until they say it.** A task the pit wall
+points and each task's card. Under it, number only the points still open and
+any fact only they have. Then ask for a yes. **Nothing is built until they say it.** A task the pit wall
 already approved says `status: approved`: do not ask again.
 
 On a yes, record any answers, then:
