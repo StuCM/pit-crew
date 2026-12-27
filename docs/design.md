@@ -34,23 +34,41 @@ orchestrator gets switched off.
 **One graph writer.** Workers and reviewers *propose* triples in the spec; only
 the orchestrator commits them. Parallel worktrees cannot race.
 
-**A coordinator and one lead per piece of work.** A 200-message session holds
-reasons badly: the context fills and the early decisions are compressed away,
-and an orchestrator that runs one feature becomes that feature's chat and
-loses the rest. So the coordinator keeps the overview and starts work, and
-each piece of work gets its own lead chat (`crew work <slug> lead <id>`) that
-specs, runs and closes it. Leads report through their work files, which the
-digest reads; nobody relays status by message. Task ids are reserved
-atomically, so several leads can number tasks at once.
+**One chat per piece of work, and a coordinator only if you want one.** A
+200-message session holds reasons badly: the context fills and the early
+decisions are compressed away. So each piece of work has its own chat
+(`crew work <slug> lead <id>`), which specs, runs and closes it. Leads report
+through their work files, which the digest reads; nobody relays status by
+message. Task ids are reserved atomically, so several leads can number tasks at
+once.
 
-**The orchestrating chat does not implement.** It has the context and the
+**Crew no longer suggests a coordinator.** It used to say so in every chat of a
+repository without one, and a side chat had to send a proposal and could not
+start. In practice the work already ran in several chats side by side, so the
+nudge was noise and the proposal a delay. Where there is a coordinator, chats
+now tell it what they start rather than ask. They still stop for a clash, which
+is the case worth waiting on.
+
+**Crew no longer interviews you.** Every request used to open with three to five
+questions, before anything was searched and however small the job, and that
+became annoying. Now crew looks first, asks one question at most, and puts each
+guess on the card under **I assumed**, where a wrong one is quick to spot and
+correct. Being questioned at length still suits big or vague work, so crew
+suggests it once there, and does it whenever you ask.
+
+**The challenger always runs.** It could be skipped for a small task. Its points
+have been good ones, so now no piece of work is approved without it.
+
+**A dependent task waits for the merge, not for the review.** Its worktree is
+cut from the base branch, so anything it builds on has to be there.
+
+**The chat that leads the work does not implement.** It has the context and the
 change looks small, so writing it is faster than specifying it, and then
 nothing was gated, nothing reviewed, and there is no task to show for it.
 The role hook logs every edit it makes outside the planning files.
 
-**It does not plan unasked.** A person who wanted a spec in one message must
-not find themselves in a planning session; every route but the spec is a
-one-line offer.
+**It does not plan unasked.** A person who wanted a card in one message must
+not find themselves in a planning session, or be offered one.
 
 **It does not dig.** Reading the history, the graph and the files is the
 scout's job. A chat that searches fills with file dumps and stops being the
@@ -82,8 +100,8 @@ from the maps, and deliberately does not run `crew collisions`, prime the
 graph, or choose `model:`. It removes the blank-page work, not the gate.
 
 **The orchestrator reads the plan at spec time** and records which part a
-task builds in the spec's `part:`. When there is no plan it does not silently
-start one — it decides whether the work earns a map and **offers**, in a line.
+task builds in the spec's `part:`. When there is no plan it writes the
+card without one: a map is made only when you ask.
 
 Once you have agreed to a plan, `architecture-map`, `feature-map` and
 `agent-tasks` run without asking again between each — they take inputs and
@@ -144,10 +162,10 @@ maps are disposable. Two stores drift, and a drifting store gives bad advice.
 
 ### Not everything earns a map
 
-Route on blast radius, not on the word "bug" or "feature". One file with a
-known cause goes straight to `/crew:crew-spec`. Work that crosses a boundary,
-or a bug nobody can yet scope, earns a map — a bug whose fix nobody can scope
-is a planning problem wearing a bug's clothes.
+Crew does not offer one, so this is for you to judge. Go by blast radius, not by
+the word "bug" or "feature". One file with a known cause goes straight to
+`/crew:crew-spec`. Work that crosses a boundary, or a bug nobody can yet scope,
+is worth asking for a map.
 
 ## The memory graph
 
