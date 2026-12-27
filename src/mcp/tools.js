@@ -6,13 +6,16 @@
 // Arguments come from a model. Every command runs as an argv array, never
 // through a shell; a value git could read as an option is attached to its flag
 // (`--grep=…`) or placed after `--`; and a value passed to crew may not start
-// with `-`. Only run_verify and run_prepare use a shell, and they take no
-// arguments: they run what crew.config.json says.
+// with `-`. Only run_verify and run_prepare use a shell, and their one argument,
+// a task id, never reaches it: they run what crew.config.json says.
 
 import { execFileSync, execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from '../lib/config.js';
-import { git } from '../lib/git.js';
+import { branchTip, git, headSha } from '../lib/git.js';
+import { findTask } from '../lib/handover.js';
+import { bookkeeping } from '../lib/task.js';
+import { isGone, mainRoot, readLiveTasks, taskFor, taskTrees } from '../lib/worktrees.js';
 
 export const LOG_LIMIT = { default: 50, max: 300 };
 
@@ -52,6 +55,52 @@ const config = (root) => {
   }
 };
 
+/** A task by id, with its worktree's config, or why there is no worktree to work in. */
+const taskBench = (root, id) => {
+  if (!/^\d+$/.test(String(id))) return { error: 'task: give the task id, digits only' };
+  const cfg = config(root);
+  if (cfg.error) return cfg;
+  const task = findTask(cfg, String(id));
+  if (!task) return { error: `no task ${id}` };
+  const main = { ...cfg, root: mainRoot(cfg) };
+  const tree = taskTrees(cfg).find((t) => !isGone(t) && taskFor(main, [task], t));
+  if (!tree) return { error: `task ${task.id} has no worktree` };
+  const own = config(tree.path);
+  return own.error ? own : { task, cfg: own };
+};
+
+/** Where run_prepare and run_verify may run: the config of that checkout, or a refusal. */
+const runBench = (root, id) => {
+  if (id === undefined) {
+    const cfg = config(root);
+    if (cfg.error) return cfg;
+    // The server's checkout is the parent chat's: with work in flight, it is not the code to test.
+    const busy =
+      cfg.root === mainRoot(cfg) &&
+      readLiveTasks(cfg).filter((t) => ['building', 'review'].includes(t.meta.status));
+    if (busy?.length)
+      return {
+        error: `pass task: ${busy.map((t) => t.id).join(', ')} is building or in review, and ${cfg.root} is not its worktree`,
+      };
+    return { cfg };
+  }
+
+  const found = taskBench(root, id);
+  if (found.error) return found;
+  const { task, cfg } = found;
+  const { branch } = task.meta;
+  const head = headSha(cfg.root);
+  const tip = branchTip(branch, cfg.root);
+  if (!tip || head !== tip)
+    return { error: `${cfg.root} is at ${head}, not the tip of ${branch} (${tip ?? 'no branch'})` };
+  const unbooked = bookkeeping(cfg, task).map((file) => `:(exclude)${file}`);
+  const uncommitted = git(['status', '--porcelain', '--', '.', ...unbooked], cfg.root);
+  if (uncommitted === null) return { error: `git status failed in ${cfg.root}` };
+  if (uncommitted.trim())
+    return { error: `${cfg.root} has uncommitted changes:\n${uncommitted.trimEnd()}` };
+  return { cfg };
+};
+
 /** Commits, newest first, matching all of the filters given. */
 export const gitLog = (root, { grep, symbol, path, limit } = {}) => {
   const args = [
@@ -84,11 +133,14 @@ export const gitShow = (root, { commit, path } = {}) => {
   return { text: capped(out.trim(), 'pass a path to see one file') };
 };
 
-/** What a branch (the checked-out one unless named) changed since it left the base branch. */
-export const gitDiffBase = (root, { path, stat, branch } = {}) => {
-  const cfg = config(root);
+/** What a task's branch, or a named one, or the checked-out one, changed since it left the base branch. */
+export const gitDiffBase = (root, { path, stat, branch, task } = {}) => {
+  const found = task === undefined ? null : taskBench(root, task);
+  if (found?.error) return found;
+  if (found && !found.task.meta.branch) return { error: `task ${task} names no branch` };
+  const cfg = found?.cfg ?? config(root);
   const base = cfg.error ? 'main' : cfg.baseBranch;
-  const head = text(branch) ?? 'HEAD';
+  const head = found?.task.meta.branch ?? text(branch) ?? 'HEAD';
   if (!REF.test(head) || head.startsWith('-')) return { error: 'branch: give a branch name' };
   const args = ['diff', ...(stat ? ['--stat'] : []), `${base}...${head}`];
   if (text(path)) args.push('--', path);
@@ -150,19 +202,21 @@ const named =
     return got.error ? got : crew(root, [...command, got.value]);
   };
 
-/** The configured commands, run in order; the output is the tail, with the exit status. */
-const runConfigured = (root, pick) => {
-  const cfg = config(root);
-  if (cfg.error) return cfg;
+/** The configured commands, run in order; the output says where, then the tail with the exit status. */
+const runConfigured = (root, id, pick) => {
+  const bench = runBench(root, id);
+  if (bench.error) return bench;
+  const { cfg } = bench;
+  const where = `in ${cfg.root} at ${headSha(cfg.root)}\n`;
   const commands = pick(cfg);
-  if (!commands.length) return { text: 'nothing configured' };
+  if (!commands.length) return { text: `${where}nothing configured` };
   const out = [];
   for (const command of commands) {
     out.push(`$ ${command}`);
     try {
       out.push(
         execSync(command, {
-          cwd: root,
+          cwd: cfg.root,
           encoding: 'utf8',
           stdio: ['ignore', 'pipe', 'pipe'],
           timeout: 30 * 60_000,
@@ -172,13 +226,16 @@ const runConfigured = (root, pick) => {
       );
     } catch (err) {
       out.push(`${err.stdout ?? ''}${err.stderr ?? ''}`.trim(), `exit ${err.status ?? 'killed'}`);
-      return { error: tail(out.filter(Boolean).join('\n')) };
+      return { error: where + tail(out.filter(Boolean).join('\n')) };
     }
   }
-  return { text: tail(out.filter(Boolean).join('\n')) };
+  return { text: where + tail(out.filter(Boolean).join('\n')) };
 };
 
 const NO_ARGS = { type: 'object', additionalProperties: false, properties: {} };
+
+const TASK_ID = { type: 'string', description: 'The task id, digits only, e.g. "007".' };
+const TASK_ARGS = { type: 'object', additionalProperties: false, properties: { task: TASK_ID } };
 
 /** Every tool: its name, what it is for, its arguments, and what it runs. */
 export const TOOLS = [
@@ -227,11 +284,12 @@ export const TOOLS = [
   {
     name: 'git_diff_base',
     description:
-      "What a task branch changed since it left the project's base branch (git diff <base>...<branch>). Pass the task's branch, and stat: true for the file list first, then one path at a time.",
+      "What a task branch changed since it left the project's base branch (git diff <base>...<branch>). Pass the task id (or a branch), and stat: true for the file list first, then one path at a time.",
     inputSchema: {
       type: 'object',
       additionalProperties: false,
       properties: {
+        task: TASK_ID,
         branch: {
           type: 'string',
           description:
@@ -313,15 +371,16 @@ export const TOOLS = [
   {
     name: 'run_prepare',
     description:
-      "Run the project's configured prepare steps (fixtures, seeds, installs) in this checkout. Takes no arguments.",
-    inputSchema: NO_ARGS,
-    run: (root) => runConfigured(root, (cfg) => cfg.prepare ?? []),
+      'Run the project\'s configured prepare steps (fixtures, seeds, installs) in the task\'s worktree. The output starts with where it ran, as "in <path> at <sha>".',
+    inputSchema: TASK_ARGS,
+    run: (root, { task } = {}) => runConfigured(root, task, (cfg) => cfg.prepare ?? []),
   },
   {
     name: 'run_verify',
     description:
-      "Run the project's configured verify command in this checkout and return the end of its output with the exit status. Takes no arguments. Run run_prepare first.",
-    inputSchema: NO_ARGS,
-    run: (root) => runConfigured(root, (cfg) => (cfg.verify ? [cfg.verify] : [])),
+      "Run the project's configured verify command in the task's worktree and return where it ran, then the end of its output with the exit status. Run run_prepare first.",
+    inputSchema: TASK_ARGS,
+    run: (root, { task } = {}) =>
+      runConfigured(root, task, (cfg) => (cfg.verify ? [cfg.verify] : [])),
   },
 ];
