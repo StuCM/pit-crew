@@ -1,8 +1,8 @@
-# Planning, once the person has said yes to a map
+# Planning, when the person asks for it
 
-Read from crew-spec step 0, only after the person accepted the offer.
+Read from crew-spec step 0, only when the person asked for a map or a plan.
 
-**If they say yes**, these three take inputs and write files, so you run them
+These three take inputs and write files, so you run them
 once the user has agreed to the *plan*, not once per skill — do not ask again
 between each:
 

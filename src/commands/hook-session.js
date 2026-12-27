@@ -31,6 +31,9 @@ export const CONTEXT = [
 const WHOLE =
   'can take a piece of work from start to finish: spec it, run it and land it, through crew-spec, crew-run and crew-close. When you take one on, run `crew work <slug> lead <session-id>`, so that a compaction gives you its record back.';
 
+const CLASH =
+  'Stop only for a clash: another task in flight declares the same files, or both need the same number, name or schema. Put that to the coordinator, or to the person if that chat is gone.';
+
 // A desktop card's chat starts here in the main checkout, before it moves
 // into the task's worktree, so it hears a role text it must not follow.
 const WORKER =
@@ -50,13 +53,18 @@ const roleText = (cfg, id) => {
   const led = ledBy(cfg, id);
   const claim = readClaim(cfg);
   const coordinates = Boolean(id) && claim?.session === id;
-  if (led && !coordinates) return leadText(cfg, led);
+  if (led && !coordinates) {
+    const tell = claim
+      ? ` ${claim.title} is the coordinator: tell it what you are starting once a card is approved, do not ask, and carry on. ${CLASH}`
+      : '';
+    return `${leadText(cfg, led)}${tell}`;
+  }
   if (!claim) return `This chat ${WHOLE}`;
   if (coordinates) {
     const alsoLeads = led ? ` ${leadText(cfg, led)}` : '';
     return `You are the coordinator for ${cfg.project}, titled ${claim.title}: the overview, the priorities, splitting a big idea across chats, and settling clashes, including ones a file list does not show. Each piece of work is led in its own chat (\`crew work <slug> lead <session-id>\`); read its progress from the digest, not from messages. Nobody has to ask you before starting. A chat sends you a heads-up once its card is approved, and carries on: check it against the work in flight, and reply only if it clashes. A chat that stops and sends you a clash is waiting: settle it, or put it to the person.${alsoLeads}`;
   }
-  return `${claim.title} is the coordinator (claimed ${claim.claimed}). You are a side chat, and ${WHOLE} Tell the coordinator, do not ask: once the card is approved, send it one short heads-up with the session tools (the work, and the files it expects to change), and carry on without waiting. If there is no such tool, or that chat is gone, say so in a line and carry on. Stop only for a clash: another task in flight declares the same files, or both need the same number, name or schema. Put that to the coordinator, or to the person if that chat is gone.`;
+  return `${claim.title} is the coordinator (claimed ${claim.claimed}). You are a side chat, and ${WHOLE} Tell the coordinator, do not ask: once the card is approved, send it one short heads-up with the session tools (the work, and the files it expects to change), and carry on without waiting. If there is no such tool, or that chat is gone, say so in a line and carry on. ${CLASH}`;
 };
 
 // Puts the plugin's bin/ first on PATH for every later Bash command, so agents run `crew` as one process, not under npx.

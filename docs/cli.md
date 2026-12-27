@@ -53,7 +53,7 @@ directly: the session hook puts the plugin's `bin/` on PATH.
 | `crew task <id> question [--affects ids] <q>` | a reviewer's doubt about the group's approach: blocks the task and puts the question on the work's card |
 | `crew plan [task\|part]` | the plan map slice bearing on a task |
 | `crew collisions <task>` | unmerged branches already touching its `files:` |
-| `crew dispatch <id> [--json]` | cut an approved task's worktree and print its card |
+| `crew dispatch <id> [--json]` | cut an approved task's worktree and print its card; refused until every task its `after:` names is merged |
 | `crew gate <task>` | prepare, scope, verify, the new tests against the base (`tests.run`), then stamp the commit |
 | `crew gate --check <task>` | does the stamp cover the code on the task's branch? Works from the main checkout |
 | `crew scope <task> [base]` | changed files against the spec's `files:` |

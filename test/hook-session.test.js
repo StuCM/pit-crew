@@ -180,12 +180,14 @@ test("a work's lead hears that it leads that work, and that work's digest, not t
     join(root, '.claude', 'crew', 'work', 'other.json'),
     JSON.stringify({ title: 'Other thing', stage: 'spec' }),
   );
-  claim(root, 'a');
   execFileSync('node', [CLI, 'work', 'smm', 'lead', 'L'], { cwd: root });
+  assert.doesNotMatch(say(root, 'L'), /coordinator/i);
+  claim(root, 'a');
   const said = say(root, 'L');
   assert.match(said, /You lead one piece of work in t: SMM labels \[smm\]/);
   assert.match(said, /crew task new <slug> --work smm/);
-  assert.doesNotMatch(said, /coordinator/i);
+  assert.match(said, /is the coordinator: tell it what you are starting/);
+  assert.match(said, /Stop only for a clash/);
   assert.match(said, /Where your work stands \(crew digest smm\)/);
   assert.doesNotMatch(said, /Other thing/);
   assert.doesNotMatch(said, /You are a side chat/);
