@@ -98,7 +98,7 @@ person a round of thinking for nothing.
 
 ## What you return
 
-At most four points, the most expensive first. Each one:
+Every point worth the person's answer, the most expensive first. Each one:
 
 ```
 <n>. <the question, one sentence the person can answer yes or no, or by choosing>

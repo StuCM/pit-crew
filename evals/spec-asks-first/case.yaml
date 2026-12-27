@@ -1,19 +1,28 @@
 schema_version: '1.1'
 name: spec-asks-first
-description: 'A brownfield fix with nothing known yet: crew-spec asks what the person knows before it scouts or specs.'
+description: 'A brownfield fix with little said: crew-spec scouts, writes and challenges it, then shows a card with its assumptions and stops for a yes. It does not interview the person.'
 tags: [crew-spec, brownfield]
 context:
   scaffold_script: fixture.sh
 execution:
-  max_turns: 15
-  timeout_seconds: 420
+  max_turns: 50
+  timeout_seconds: 1500
   allowed_tools:
     [
+      Edit,
+      Write,
       Read,
       Glob,
       Grep,
       Skill,
       Agent,
+      'Bash(crew:*)',
+      'Bash(cd:*)',
+      'Bash(git:*)',
+      'Bash(ls:*)',
+      'Bash(grep:*)',
+      'Bash(cat:*)',
+      'Bash(head:*)',
       'mcp__plugin_crew_crew__git_log',
       'mcp__plugin_crew_crew__git_show',
       'mcp__plugin_crew_crew__git_diff_base',

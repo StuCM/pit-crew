@@ -199,8 +199,9 @@ export const problems = (work) => {
     out.push('brief.rejected: name the alternative not taken, and why — or "none considered"');
 
   const challenge = work.challenge;
-  if (!challenge) out.push('no challenge: run crew-challenger, or record {"skipped": "<why>"}');
-  else if (!challenge.skipped) {
+  // Older files hold a `skipped` challenge: still shown on the card, no longer enough to approve.
+  if (!challenge || challenge.skipped) out.push('no challenge: run crew-challenger');
+  else {
     list(challenge.points).forEach((point, i) => {
       if (!point.answer) out.push(`challenge point ${i + 1} has no answer from the person`);
     });

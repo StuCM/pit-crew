@@ -705,7 +705,7 @@ test('a task approved with its group lands; dispatching one never dates its appr
   const brief = { shape: 'new', direction: 'x', rejected: ['none considered'] };
   writeFileSync(
     join(it.root, WORK_DIR, 'smm.json'),
-    JSON.stringify({ title: 'SMM', brief, challenge: { skipped: 'small' } }),
+    JSON.stringify({ title: 'SMM', brief, challenge: { verdict: 'HOLDS' } }),
   );
   setField(it.file, 'status', 'draft');
   assert.equal(quiet(() => work(it.cfg, ['smm', 'approve'])).code, 0);

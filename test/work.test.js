@@ -10,6 +10,7 @@ import {
   problems,
   run,
 } from '../src/commands/work.js';
+import { loadSchema, validate } from '../src/lib/schema.js';
 import { frontmatter } from '../src/lib/task.js';
 import { WORK_DIR } from '../src/lib/wall.js';
 import { CARD, config, sandbox, writeTask } from './helpers.js';
@@ -83,7 +84,7 @@ test('the card leads with the shape, the road not taken, and what was only explo
 
 test('approval refuses an unanswered challenge, and a brief without a rejected road', () => {
   assert.deepEqual(
-    problems({ brief: { ...BRIEF, rejected: [] }, challenge: { skipped: 'one-line fix' } }),
+    problems({ brief: { ...BRIEF, rejected: [] }, challenge: { verdict: 'HOLDS' } }),
     ['brief.rejected: name the alternative not taken, and why — or "none considered"'],
   );
   const { cfg, paths } = setup({
@@ -94,6 +95,21 @@ test('approval refuses an unanswered challenge, and a brief without a rejected r
   assert.equal(code, 1);
   assert.match(err.join('\n'), /challenge point 1 has no answer/);
   assert.equal(statusOf(paths[0]), 'draft');
+});
+
+test('a skipped challenge does not approve a work, and an old one still reads', () => {
+  const skipped = { brief: BRIEF, challenge: { skipped: 'one-line fix' } };
+  const { cfg, paths } = setup(skipped);
+  const { code, err } = call(cfg, ['smm', 'approve']);
+  assert.equal(code, 1);
+  assert.match(err.join('\n'), /no challenge: run crew-challenger$/);
+  assert.equal(statusOf(paths[0]), 'draft');
+
+  const old = setup({ ...skipped, brief: { ...BRIEF, approved: '2026-12-01' } });
+  const { code: read, out } = call(old.cfg, ['smm']);
+  assert.equal(read, 0);
+  assert.match(out.join('\n'), /challenge {2}skipped — one-line fix/);
+  assert.deepEqual(validate(loadSchema('work'), { title: 'SMM', ...skipped }), []);
 });
 
 test('approval covers every draft task in the group, and leaves the rest alone', () => {
@@ -175,9 +191,7 @@ test('the group view carries what the pit wall needs, and why it cannot be appro
   assert.deepEqual(view.decided, ['d']);
   assert.deepEqual(view.exploring, ['e']);
   assert.equal(view.challenge, null);
-  assert.deepEqual(view.problems, [
-    'no challenge: run crew-challenger, or record {"skipped": "<why>"}',
-  ]);
+  assert.deepEqual(view.problems, ['no challenge: run crew-challenger']);
 });
 
 test('decide appends a dated decision with its reason, and the card shows it', () => {
@@ -327,7 +341,7 @@ test("a work's card still shows its tasks once they are filed", () => {
 });
 
 test('one draft without a card refuses the whole group, and no file changes', () => {
-  const { root, cfg, paths } = setup({ brief: BRIEF, challenge: { skipped: 'small' } });
+  const { root, cfg, paths } = setup({ brief: BRIEF, challenge: { verdict: 'HOLDS' } });
   writeFileSync(paths[1], readFileSync(paths[1], 'utf8').replace(CARD, ''));
   const files = [...paths, join(root, WORK_DIR, 'smm.json')];
   const read = () => files.map((f) => readFileSync(f, 'utf8'));

@@ -16,6 +16,13 @@
     "rounds": { "type": "string", "pattern": "^\\d+$" },
     "part": { "type": "string", "description": "The part of the plan maps this builds." },
     "work": { "type": "string", "description": "The work file it belongs to: .claude/crew/work/<work>.json." },
+    "after": {
+      "anyOf": [
+        { "type": "string", "pattern": "^\\d{3}$" },
+        { "type": "array", "items": { "type": "string", "pattern": "^\\d{3}$" } }
+      ],
+      "description": "The tasks this one needs merged first, by id: crew dispatch refuses it until each is done."
+    },
     "files": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "The scope: the hook refuses a write outside it." },
     "blocked": { "type": "string" },
     "blocked-by": { "type": "string" },

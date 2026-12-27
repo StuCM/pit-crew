@@ -4,7 +4,10 @@
 in the crew package; `crew doctor` reports a field it does not know, so write
 the names as shown.
 
-## After the scout (step 2)
+`crew work <slug> write` replaces the whole file. Once it exists, start from
+what it holds now, so its `lead`, `decisions` and answers are kept.
+
+## After the scout
 
 ```json
 {
@@ -27,7 +30,7 @@ Every question about code carries its `refs`. `stage` is one of `ask`,
 `scout`, `spec`, `approve`, `build`, `review`, `close`; move it on as the work
 does.
 
-## The brief (step 5)
+## The brief
 
 ```json
 "brief": {
@@ -49,16 +52,21 @@ does.
   precisely.
 - **rejected** always has an entry. If no other road was considered, write
   `["none considered"]`. That itself tells the person something.
-- **decided** and **exploring** come from step 1's playback, in their words.
-  Each decided line keeps its reason when they gave one: it is what the
+- **decided** is what the person stated, **exploring** what they only floated,
+  both in their words. Each decided line keeps its reason when they gave one: it is what the
   memory graph records as the decision's rationale.
 - **order** is the order to build in, by task id.
 
-## The challenge (step 5)
+## The challenge
 
 ```json
 "challenge": { "verdict": "QUESTION",
   "points": [{ "q": "…", "evidence": "…", "if": "…", "answer": null }] }
 ```
 
-Skipped: `"challenge": { "skipped": "<why>" }`.
+`answer` is what the person said: a quote from earlier where that settles the
+point, or their reply. With no points it is `{ "verdict": "HOLDS" }`.
+
+Every work needs one, a single small task too. Older files may say
+`{ "skipped": "<why>" }`: crew still shows those, but no longer accepts them for
+approval.

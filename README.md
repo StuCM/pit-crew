@@ -12,12 +12,8 @@ owns — `.claude/crew.config.json` for the mechanics and
 ```
 YOU — one gate: the spec. How finished work lands is a setting
  │
-COORDINATOR (one chat per repository)
- │   the overview, the priorities; starts each piece of work and hands it on
- │
-LEAD (one chat per piece of work)
- │  /crew:crew-spec    what kind of work is this? → ask what you know
- │                     → one scout (git, graph, code) → the specs
+ANY CHAT (it leads the piece of work you give it, from start to finish)
+ │  /crew:crew-spec    one scout (git, graph, code) → the tasks, each with a card
  │                     → the challenger questions the plan → YOU APPROVE
  │  /crew:crew-run     each task to its own session in its own worktree
  │        │
@@ -29,6 +25,7 @@ LEAD (one chat per piece of work)
  │        │
  │  /crew:crew-close   crew land: PR, branch or merge, as `land` says → graph
  │
+COORDINATOR  optional, one per repository: the overview, the priorities, clashes
 FRONT DOOR   crew front / crew digest: what needs you, in flight, decided, parked
 ```
 
@@ -59,7 +56,7 @@ Then in each project: `crew init`, and `/crew:crew-setup` in Claude Code.
 | | |
 |---|---|
 | [Getting started](docs/getting-started.md) | install, the first task end to end, and the configuration |
-| [The daily workflow](docs/workflow.md) | the coordinator, the leads, the workers and you; the slash commands; what each role may do |
+| [The daily workflow](docs/workflow.md) | you, the chats, the workers and the optional coordinator; the slash commands; what each role may do |
 | [The pit wall](docs/pit-wall.md) | the front door, the pit wall mod and the preview |
 | [The CLI](docs/cli.md) | every `crew` command |
 | [Why it is arranged this way](docs/design.md) | the design rationale, planning, the memory graph, the cost log |

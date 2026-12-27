@@ -5,10 +5,12 @@ import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { worktrees } from '../lib/changes.js';
 import { CONFIG_PATH, LOCAL_PATH } from '../lib/config.js';
-import { git, headSha } from '../lib/git.js';
+import { git, gitLines, headSha, isAncestor } from '../lib/git.js';
 import { branchFor, briefFor, cardFor, findTask, modelFor } from '../lib/handover.js';
-import { setField } from '../lib/task.js';
+import { declaredFiles, setField } from '../lib/task.js';
 import {
+  baseParts,
+  fetchBase,
   mainRoot,
   readApproved,
   saveApproved,
@@ -34,9 +36,25 @@ const quietly = (fn) => {
 };
 
 /**
+ * The first of these done tasks whose work `from` may lack, or null. Origin can
+ * have a merge the local base does not; a squashed one shows only as commits to
+ * the same files.
+ */
+const missingFrom = (cfg, from, earlier) => {
+  const unseen = earlier.filter((t) => !isAncestor(t.meta.gateSha, from, cfg.root));
+  if (!unseen.length) return null;
+  fetchBase(cfg);
+  const behind = `${from}..${baseParts(cfg).upstream}`;
+  const lacks = (t) =>
+    gitLines(['rev-list', '-1', behind, '--', ...declaredFiles(t)], cfg.root).length > 0;
+  return unseen.find((t) => lacks(t)) ?? null;
+};
+
+/**
  * Everything short of starting the session. Returns `{ ok: false, reason }`
  * when it refuses; nothing on disk has changed then. Collisions are reported,
- * never refused; `force` overrides only a pilot or an open question holding it.
+ * never refused; `force` overrides only a pilot, an open question or an `after:`
+ * holding it.
  */
 export const dispatch = (config, task, { force = false } = {}) => {
   const cfg = { ...config, root: mainRoot(config) };
@@ -67,6 +85,22 @@ export const dispatch = (config, task, { force = false } = {}) => {
     };
   }
 
+  const ids = [task.meta.after ?? []].flat();
+  const earlier = ids.map((id) => findTask(cfg, id));
+  if (!force) {
+    const unknown = ids.filter((_, i) => !earlier[i]);
+    if (unknown.length)
+      return {
+        ok: false,
+        reason: `its after: names ${unknown.join(', ')}, and there is no such task`,
+      };
+    const waits = earlier.filter((t) => t.meta.status !== 'done');
+    if (waits.length) {
+      const names = waits.map((t) => `${t.id} (${t.meta.status})`).join(', ');
+      return { ok: false, reason: `it waits for ${names} to be merged` };
+    }
+  }
+
   const collisions = findCollisions(cfg, task);
   const branch = branchFor(cfg, task);
   const path = worktreePath(cfg, task);
@@ -90,6 +124,13 @@ export const dispatch = (config, task, { force = false } = {}) => {
     const from = git(['rev-parse', '--verify', '--quiet', cfg.baseBranch], cfg.root)
       ? cfg.baseBranch
       : 'HEAD';
+    const missing = !force && !hasBranch && missingFrom(cfg, from, earlier);
+    if (missing) {
+      return {
+        ok: false,
+        reason: `${from} is behind origin and may lack the work of ${missing.id}, which this task needs: update ${from}, then dispatch again`,
+      };
+    }
     const added = git(
       hasBranch ? ['worktree', 'add', path, branch] : ['worktree', 'add', path, '-b', branch, from],
       cfg.root,

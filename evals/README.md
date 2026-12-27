@@ -12,9 +12,9 @@ still compare against a retired option id.
 
 | case | checks |
 |---|---|
-| `spec-asks-first` | crew-spec loads, asks what the person knows before it scouts or specs, and touches no code |
-| `spec-one-scout-for-several-fixes` | several fixes with one cause get one scout, and the orchestrator does not read the code itself |
-| `spec-answers-a-question` | a question about how code works is answered, with no spec, no scout and no offer to plan |
+| `spec-asks-first` | crew-spec goes from the request to a challenged card with its assumptions listed, without interviewing the person, stops for a yes, and touches no code (the folder keeps its old name) |
+| `spec-one-scout-for-several-fixes` | several fixes with one cause get one scout, and the chat does not read the code itself |
+| `spec-answers-a-question` | a question about how code works is answered, with no card, no scout and no offer to plan |
 | `spec-typo-is-fixed-inline` | a typo is fixed directly, with no task and no worktree |
 | `scout-finds-prior-fix-and-every-instance` | the scout cites #855, names the helper, finds the instance nobody mentioned, and keeps its brief's format |
 | `challenger-questions-a-wrapper` | the challenger finds a plan that wraps a broken function, and a question treated as a decision, with evidence |

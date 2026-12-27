@@ -5,7 +5,7 @@ description: Land a finished task, record what was learnt to the memory graph, a
 
 # Closing a task
 
-Only the orchestrator does this. Workers never land, push or deploy.
+The chat that led the work does this. Workers never land, push or deploy.
 
 ## 1. Check the status, and the stamp
 
@@ -204,6 +204,7 @@ exists for.
 
 ## 7. Next
 
-Tell the user what is now unblocked, and what you would pick up next and why.
-That judgement is the job — it is why the orchestrator is the session they talk
-to, and not an agent.
+Start any approved task whose `after:` was waiting for this one, as
+`/crew:crew-run` says. Then tell the user what is now unblocked, and what you
+would pick up next and why. That judgement is the job — it is why they talk to
+this chat, and not to an agent.
