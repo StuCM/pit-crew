@@ -17,7 +17,9 @@ import {
   checkAgentCommand,
   checkOrchestratorCommand,
   checkOrchestratorWrite,
+  checkPersonOnly,
   checkWorkerCommand,
+  inTaskTree,
   repoPath,
   roleFor,
   taskTreeAt,
@@ -122,6 +124,12 @@ const answer = (cfg, role, payload, check) => {
 
 export const run = (cfg, _args, payload = readStdin()) => {
   if (!payload) return 0;
+  const command = payload.tool_name === 'Bash' ? payload.tool_input?.command : null;
+  const refused = checkPersonOnly(command);
+  // Before the role: a worker that has detached, or an agent outside any worktree, has none.
+  if (refused && (payload.agent_id || inTaskTree(cfg)))
+    return answer(cfg, 'worker', payload, () => ({ ...refused, target: command }));
+
   // A background agent of a chat outside any task: the parent's branch says nothing about it.
   const background = Boolean(payload.agent_id) && !taskTreeAt(cfg, cfg.root);
   if (background) {

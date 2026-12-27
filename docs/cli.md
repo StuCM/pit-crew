@@ -62,12 +62,15 @@ directly: the session hook puts the plugin's `bin/` on PATH.
 | `crew open <id> [--print]` | the task's worktree, on its branch, in your editor (`ide` in crew.local.json) |
 | `crew preview init` / `<id>` / `group <slug>` / `main` | the one running preview: create it, or point it at a task, a group merged over the base, or the base |
 | `crew preview status` / `keep [--to <id>]` / `drop` | the edits made in the preview; fold them into the task's commits, or throw them away |
+| `crew land <id> [pr\|branch\|merge]` | take a finished task where `land` says: open a pull request, leave the branch, or merge it into `baseBranch`; then remove its worktree. A mode given here overrides the config. See [workflow.md](workflow.md#how-finished-work-lands) |
 | `crew tidy [--dry-run]` | mark merged tasks `done`, remove their worktrees and branches, close finished work, file tasks done for `archiveAfterDays` under `done/`; lists other merged, clean worktrees for you to remove |
 | `crew tidy --worktrees` | the same after fetching the base branch, listing nothing; a chat starting in the main checkout runs this by itself |
 | `crew log <task> <event>` | append one line to the cost log |
 
-A worktree is removed only when its task is `done`, the commit its gate stamped
-is in the base branch (origin's, or with `"land": "merge"` the local one too; a
+`crew land` removes a finished task's worktree when nothing is uncommitted, it is
+not locked, and its commits are on the task's branch or the base; the branch stays.
+`crew tidy` removes one only when its task is `done`, the commit its gate stamped
+is in the base branch (origin's, or with `land` set to `merge` or `branch` the local one too; a
 squash merge included), nothing is uncommitted and it is not locked. Ignored files inside, such as `node_modules` or a copied
 `.env`, go with it. A merged task still `pending-<env>` keeps its worktree,
 and its task file is copied to the main checkout so it can be signed off. Each change is a line in `.claude/crew/log.jsonl`, a

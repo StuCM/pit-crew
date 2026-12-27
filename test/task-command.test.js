@@ -319,3 +319,12 @@ test('a signoff before the merge makes a task ready, and after it done', () => {
   assert.equal(call(cfg, ['007', 'signoff']).code, 0);
   assert.equal(statusOf(path), 'done');
 });
+
+test('approving dates the approval, in the task and in the copy kept of it', () => {
+  const { root, path, cfg } = setup('draft');
+  assert.equal(call(cfg, ['007', 'approve']).code, 0);
+  const { approvedAt } = frontmatter(readFileSync(path, 'utf8'));
+  assert.ok(Date.now() - Date.parse(approvedAt) < 60_000, approvedAt);
+  const kept = readFileSync(join(root, '.claude/crew/approved/007.md'), 'utf8');
+  assert.equal(frontmatter(kept).approvedAt, approvedAt);
+});

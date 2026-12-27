@@ -285,3 +285,32 @@ test('a filed task is read by id, name and path, and no command changes it', () 
     /done and filed as .*done\/007-thing\.md/,
   );
 });
+
+test('dispatch refuses a branch the person has out in the home, and cuts it again once they leave it', () => {
+  const { root, cfg, file } = fixture();
+  const first = dispatch(cfg, findTask(cfg, '7'));
+  assert.equal(first.ok, true, first.reason);
+  sh(root, 'worktree', 'remove', '--force', first.worktree);
+  sh(root, 'switch', '-q', 'crew/007-thing');
+  assert.equal(crew(root, 'task', '7', 'set', 'status', 'approved').status, 0);
+
+  const refused = dispatch(cfg, findTask(cfg, '7'));
+  assert.equal(refused.ok, false);
+  assert.ok(refused.reason.includes(`checked out in ${root}`), refused.reason);
+  assert.equal(statusOf(file), 'approved');
+
+  sh(root, 'switch', '-q', 'main');
+  const again = dispatch(cfg, findTask(cfg, '7'));
+  assert.equal(again.ok, true, again.reason);
+  assert.equal(sh(again.worktree, 'branch', '--show-current'), 'crew/007-thing');
+});
+
+test("the person's local settings go into the worktree, unless git would see them there", () => {
+  for (const ignored of [true, false]) {
+    const { root, cfg } = fixture();
+    writeFileSync(join(root, '.claude', 'crew.local.json'), '{"ide":"zed"}');
+    if (ignored) writeFileSync(join(root, '.git', 'info', 'exclude'), '.claude/crew.local.json\n');
+    const { worktree } = dispatch(cfg, findTask(cfg, '7'));
+    assert.equal(existsSync(join(worktree, '.claude', 'crew.local.json')), ignored);
+  }
+});

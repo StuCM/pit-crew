@@ -12,14 +12,16 @@ export const CONFIG_PATH = join('.claude', 'crew.config.json');
 export const LOCAL_PATH = join('.claude', 'crew.local.json');
 
 const ROLE_MODES = ['enforce', 'log', 'off'];
-const LAND_MODES = ['pr', 'merge'];
+export const LAND_MODES = ['pr', 'branch', 'merge'];
 
 export const DEFAULTS = {
   project: null,
   graphProject: null,
   baseBranch: 'main',
-  // How work lands: pr counts only what origin's base branch has as merged; merge counts the local one too.
-  land: 'pr',
+  // What `crew land` does with a finished task. Unset leaves it on its branch, but counts as merged what pr does.
+  land: null,
+  // With land: pr, open a draft PR for a task only a person can check, rather than leaving its branch.
+  draftUnchecked: false,
   branchPrefix: 'crew/',
   worktreeDir: '..',
   tasksDir: '.claude/tasks',
@@ -156,8 +158,9 @@ export const problems = (cfg) => {
   }
   if (!(cfg.reviewRounds >= 1)) out.push('`reviewRounds` must be at least 1');
   if (!(cfg.digest.recentDays >= 1)) out.push('`digest.recentDays` must be at least 1');
-  if (!LAND_MODES.includes(cfg.land))
+  if (cfg.land !== null && !LAND_MODES.includes(cfg.land))
     out.push(`\`land\` is "${cfg.land}", not one of ${LAND_MODES.join(', ')}`);
+  if (typeof cfg.draftUnchecked !== 'boolean') out.push('`draftUnchecked` must be true or false');
   if (!(Number.isInteger(cfg.archiveAfterDays) && cfg.archiveAfterDays >= 0))
     out.push('`archiveAfterDays` must be a whole number of days, 0 or more');
   for (const [role, mode] of Object.entries(cfg.roles ?? {}))

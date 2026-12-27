@@ -17,7 +17,7 @@ import { statuses } from './config.js';
 import { git } from './git.js';
 import { branchFor } from './handover.js';
 import { readTasks } from './task.js';
-import { mainRoot, taskPath } from './worktrees.js';
+import { mainRoot, taskFor, taskPath, taskTrees } from './worktrees.js';
 
 const SEPARATORS = /(&&|\|\||;|\||\n|\$\(|`|\(|\))/;
 
@@ -90,7 +90,7 @@ const gitDir = (words, dir) => {
 // `crew …`, `npx crew …`, `npx --no-install crew …`, `node …/cli.js …`.
 const crewArgs = (words) => {
   const at = words.findIndex(
-    (w, i) => w === 'crew' || w === '@stucm/pit-crew' || (i && /(^|\/)cli\.js$/.test(w)),
+    (w, i) => /(^|\/)crew$/.test(w) || w === '@stucm/pit-crew' || (i && /(^|\/)cli\.js$/.test(w)),
   );
   if (at < 0) return null;
   const before = words.slice(0, at);
@@ -107,6 +107,35 @@ const isBranch = (root, name) =>
 const HEAD_RELATIVE = /^(HEAD|@)([~^]\d*)*$|^ORIG_HEAD$/;
 
 const rule = (name, reason) => ({ rule: name, reason });
+
+// Landing, approving and signing off are for the person's own chats, wherever the command would run.
+const personOnly = (words) => {
+  const [noun, , verb, key, value] = crewArgs(words) ?? [];
+  if (noun === 'land')
+    return rule(
+      'worker-land',
+      'A worker does not land its task. Hand back; the chat that ran the task lands it, from the main checkout.',
+    );
+  const approves =
+    ((noun === 'task' || noun === 'work') && verb === 'approve') ||
+    (noun === 'task' && verb === 'signoff') ||
+    (noun === 'task' && verb === 'set' && key === 'status' && value === 'approved');
+  if (approves)
+    return rule(
+      'worker-approve',
+      'Approval and sign-off are the person’s, never a worker’s. If the spec is wrong, block the task and say why.',
+    );
+  return null;
+};
+
+/** Why no subagent and no worker may run this shell line, or null. */
+export const checkPersonOnly = (line) => {
+  for (const words of commands(line)) {
+    const refusal = personOnly(words);
+    if (refusal) return refusal;
+  }
+  return null;
+};
 
 /**
  * Why a worker may not run this simple command, or null. `own` is the task's
@@ -151,20 +180,7 @@ const workerRefusal = (words, { root, own }) => {
     return null;
   }
 
-  const c = crewArgs(words);
-  if (c) {
-    const [noun, , verb, key, value] = c;
-    const approves =
-      (noun === 'task' || noun === 'work') && verb === 'approve'
-        ? true
-        : noun === 'task' && verb === 'set' && key === 'status' && value === 'approved';
-    if (approves)
-      return rule(
-        'worker-approve',
-        'Approval is the person’s, never a worker’s. If the spec is wrong, block the task and say why.',
-      );
-  }
-  return null;
+  return personOnly(words);
 };
 
 /** Why a worker may not run this shell line, or null. */
@@ -267,6 +283,13 @@ export const taskForBranch = (cfg, branch) => {
     // Finished, and still in its worktree. The home on a finished task's branch is the person's.
     (mainRoot(cfg) === cfg.root ? null : mine[0]);
   return task ? taskPath(cfg, task.file) : null;
+};
+
+/** Is this checkout a task's worktree, on its branch or detached as a finished worker leaves it? */
+export const inTaskTree = (cfg) => {
+  const home = { ...cfg, root: mainRoot(cfg) };
+  const tree = taskTrees(home).find((t) => t.path === cfg.root);
+  return Boolean(tree && taskFor(home, readTasks(join(home.root, cfg.tasksDir)), tree));
 };
 
 /**

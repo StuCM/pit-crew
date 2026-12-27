@@ -104,10 +104,7 @@ export const run = (config, args = []) => {
   const tasks = readLiveTasks(cfg);
   const known = statuses(cfg);
 
-  const prefix = cfg.branchPrefix;
-  const live = branches(cfg.root).filter((name) => !prefix || name.startsWith(prefix));
-
-  const { text, waiting, total } = render(tasks, known, live, cfg);
+  const { text, waiting, total } = render(tasks, known, branches(cfg.root), cfg);
   writeFileSync(join(dir, 'BOARD.md'), text);
 
   const unknown = tasks.filter((task) => !known[task.meta.status]);

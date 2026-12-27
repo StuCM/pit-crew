@@ -224,6 +224,11 @@ their corrections is noise they have to read past. If the rebase conflicts,
 `git rebase --abort` and leave the fixup commit. A clean history is not
 worth a broken one. The rebase rewrites commits, so re-run the gate after it.
 
+**When the task has a `url:`, its branch is in a pull request.** Add commits on
+top; never amend, rebase or fold into one that is already pushed, because
+landing never forces a push. Its messages are public: name no task id, `crew/`
+branch or `.claude` path in them.
+
 ## Finishing
 
 Never `set status ready` while a Definition of done item is unmet. `done` is not
@@ -255,4 +260,5 @@ git refuses a branch that another worktree holds:
 git switch --detach
 ```
 
-Then run `crew board` and stop. Do not start anything else.
+Then run `crew board` and stop. Do not start anything else, and do not run
+`crew land`: the chat that started you does.

@@ -177,14 +177,17 @@ It writes its own verdict back into the task file.
 /crew:crew-status
 ```
 
-When the task reads `done`:
+When the task reads `ready`:
 
 ```
 /crew:crew-close 001
 ```
 
-Which checks the gate stamp still holds, shows you the diff and the verdict,
-and **stops** for the second approval before it merges.
+Which checks the gate stamp still holds and runs `crew land`. That does what
+`land` in the config says: `"pr"` opens a pull request, `"merge"` merges into the
+base branch, and `"branch"`, or no setting, leaves the work on its branch for you.
+Then it removes the worktree, so you can `git switch` to the branch and try it.
+See [how finished work lands](workflow.md#how-finished-work-lands).
 
 ## Configuration
 

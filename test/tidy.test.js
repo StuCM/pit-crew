@@ -835,3 +835,12 @@ test('a checkout holding crew tasks is never offered for removal, nor removed', 
   assert.ok(existsSync(stray));
   assert.ok(existsSync(own));
 });
+
+test('with land: branch a merge into the local base finishes the task', () => {
+  const { root, cfg } = withOrigin({ land: 'branch' });
+  const path = tree(root, '001', 'ready');
+  merge(root, 'crew/001-t');
+  sweep(cfg);
+  assert.equal(existsSync(path), false);
+  assert.equal(meta(taskFile(root, '001')).status, 'done');
+});

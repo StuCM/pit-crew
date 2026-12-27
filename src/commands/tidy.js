@@ -36,6 +36,7 @@ import {
   DONE_DIR,
   fetchBase,
   hasOwnCopy,
+  homeConfig,
   inBase,
   isGone,
   isMerged,
@@ -47,7 +48,7 @@ import {
   taskTrees,
 } from '../lib/worktrees.js';
 import { run as board } from './board.js';
-import { mainRoot, saveWork } from './work.js';
+import { saveWork } from './work.js';
 
 const DAY = 86_400_000;
 
@@ -93,6 +94,22 @@ const heldTasks = (cfg, path, own) =>
     .map((file) => basename(file))
     .filter((name) => TASK_FILE.test(name) && name !== own);
 
+/** What removing this worktree would lose or override, or null. */
+export const inTheWay = (cfg, tree, task) => {
+  const dirty = dirtyFiles(tree.path).length;
+  if (dirty) return `${dirty} uncommitted change(s) — look first`;
+  if (tree.locked) return 'locked';
+  const others = heldTasks(cfg, tree.path, task.file).length;
+  return others ? `it holds ${others} other task file(s)` : null;
+};
+
+/** Are the worktree's commits kept somewhere else? A detached head can carry some of its own. */
+export const isSafe = (cfg, tree, task) => {
+  if (tree.branch) return true;
+  const tip = branchTip(task.meta.branch, cfg.root) ?? task.meta.gateSha;
+  return isAncestor(tree.head, tip, cfg.root) || inBase(cfg, tree.head) || isMerged(cfg, tree.head);
+};
+
 const unproven = ({ id }) =>
   `task ${id}: its branch is merged, but its gate stamp does not cover it. If the work is finished: crew task ${id} set status done`;
 
@@ -123,12 +140,6 @@ const survey = (cfg, askGitHub) => {
   const finishedTask = (task) => {
     const owners = sharing(task);
     return owners.every((t) => terminal(cfg, t)) && owners.some((t) => hasLanded(t));
-  };
-  // A detached head can carry commits of its own, which the task's stamp says nothing about.
-  const isSafe = (tree, task) => {
-    if (tree.branch) return true;
-    const tip = branchTip(task.meta.branch, cfg.root) ?? task.meta.gateSha;
-    return isAncestor(tree.head, tip, cfg.root) || isMerged(cfg, tree.head);
   };
 
   const preview = previewConfig(cfg)?.dir;
@@ -164,15 +175,12 @@ const survey = (cfg, askGitHub) => {
       continue;
     }
     if (!sharing(task).every((t) => terminal(cfg, t))) continue;
-    if (!finishedTask(task) || !isSafe(tree, task)) {
+    if (!finishedTask(task) || !isSafe(cfg, tree, task)) {
       kept.push(`${tree.path}: done, but its gate stamp does not show that this work is merged`);
       continue;
     }
-    const dirty = dirtyFiles(tree.path).length;
-    const others = heldTasks(cfg, tree.path, task.file).length;
-    if (dirty) kept.push(`${tree.path}: merged, but ${dirty} uncommitted change(s) — look first`);
-    else if (tree.locked) kept.push(`${tree.path}: merged, but locked`);
-    else if (others) kept.push(`${tree.path}: merged, but it holds ${others} other task file(s)`);
+    const why = inTheWay(cfg, tree, task);
+    if (why) kept.push(`${tree.path}: merged, but ${why}`);
     else finished.push({ tree, task });
   }
   const leaving = new Set([...gone, ...finished.map(({ tree }) => tree)].map((tree) => tree.path));
@@ -222,7 +230,7 @@ const isDue = (cfg, task) => {
 
 /** What tidy would do, without doing it or asking GitHub: the digest reads this at every chat start. */
 export const untidy = (config) => {
-  const { gone, finished, deletable, due } = survey({ ...config, root: mainRoot(config) }, false);
+  const { gone, finished, deletable, due } = survey(homeConfig(config), false);
   return {
     worktrees: gone.length + finished.length,
     branches: deletable.length,
@@ -241,7 +249,7 @@ export const untidyLine = (counts) => {
 };
 
 // The front page reads an id off every log line, so a removal with no task goes by its name.
-const record = (cfg, task, entry) => {
+export const record = (cfg, task, entry) => {
   const file = join(cfg.root, cfg.log);
   mkdirSync(dirname(file), { recursive: true });
   const id = task?.id ?? entry.work ?? basename(entry.branch ?? entry.worktree);
@@ -415,7 +423,7 @@ const tidy = (cfg, { dry, sweepOnly }) => {
 export const run = (config, args = []) => {
   const dry = args.includes('--dry-run');
   const sweepOnly = args.includes('--worktrees');
-  const cfg = { ...config, root: mainRoot(config) };
+  const cfg = homeConfig(config);
   const release = dry ? () => {} : takeLock(cfg.root);
   if (!release) {
     console.log('tidy: another crew is tidying here already');

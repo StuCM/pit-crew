@@ -25,7 +25,7 @@ import { run as scopeCheck } from './scope-check.js';
 
 // Commands come from crew.config.json, which a person writes. Agent-authored
 // strings (a spec's files:, a branch name) never reach a shell — see lib/git.js.
-const shell = (command, cfg) => {
+export const shell = (command, cfg) => {
   console.log(`\n$ ${command}`);
   try {
     execSync(command, { cwd: cfg.root, stdio: 'inherit' });

@@ -448,7 +448,11 @@ export const run = (config, [slug, verb, ...rest] = [], input) => {
     logEvent(cfg, [t.path, 'spec']);
   }
   // An approved task not yet started may have been edited since: this approves it as it stands.
-  for (const t of tasks) if (['draft', 'approved'].includes(t.meta.status)) saveApproved(cfg, t);
+  for (const t of tasks) {
+    if (!['draft', 'approved'].includes(t.meta.status)) continue;
+    setField(t.path, 'approvedAt', new Date().toISOString());
+    saveApproved(cfg, t);
+  }
   work.brief = { ...work.brief, approved: today() };
   work.stage = 'build';
   saveWork(cfg.root, work);

@@ -224,3 +224,19 @@ test('a startup really removes a finished worktree, after the hook has returned'
   assert.equal(existsSync(path), false);
   assert.match(readFileSync(join(root, '.claude/tasks/007-thing.md'), 'utf8'), /status: done/);
 });
+
+test('a task branch renamed for its pull request is still one: the home is warned, its worker hears nothing', () => {
+  const root = repo(true);
+  const path = worktree(root);
+  sh(path, 'branch', '-m', 'fix/thing');
+  writeTask(root, '007-thing.md', '---\nid: 007\nstatus: ready\nbranch: fix/thing\n---\n');
+  assert.equal(hook(path), '');
+  sh(path, 'switch', '-q', '--detach');
+  sh(root, 'switch', '-q', 'fix/thing');
+  assert.match(
+    say(root, 'a'),
+    /^Note first: the main checkout is on fix\/thing, a crew task branch/,
+  );
+  sh(root, 'switch', '-q', '-c', 'fix/other');
+  assert.doesNotMatch(say(root, 'a'), /Note first/);
+});

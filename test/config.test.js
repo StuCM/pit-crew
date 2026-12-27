@@ -127,3 +127,14 @@ test('ready waits on the person and is not the end; how work lands and when it i
   assert.equal(wrong({ land: 'squash', archiveAfterDays: 1.5 }).length, 2);
   assert.equal(wrong({ archiveAfterDays: -1 }).length, 1);
 });
+
+const unchecked = (value) => problems(config('/x', { draftUnchecked: value })).join('\n');
+
+test('land is unset by default, and draftUnchecked is a real yes or no', () => {
+  const root = sandbox();
+  write(root, { project: 'P', verify: 'x' });
+  assert.equal(loadConfig(root).land, null);
+  for (const land of ['pr', 'branch', 'merge']) assert.deepEqual(wrong({ land }), []);
+  assert.match(unchecked('false'), /`draftUnchecked` must be true or false/);
+  assert.doesNotMatch(unchecked(true), /draftUnchecked/);
+});

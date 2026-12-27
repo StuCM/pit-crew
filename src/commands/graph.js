@@ -8,8 +8,9 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { contextDir, contextFile, contextName, split, workEntries } from '../lib/graph-queue.js';
+import { readTasks } from '../lib/task.js';
 import { readWorks } from '../lib/wall.js';
-import { readLiveTasks } from '../lib/worktrees.js';
+import { DONE_DIR, readLiveTasks } from '../lib/worktrees.js';
 import { onPath } from './preflight.js';
 import { mainRoot, saveWork } from './work.js';
 
@@ -262,7 +263,7 @@ const propose = (cfg, rest, now = new Date()) => {
   }
   const project = cfg.graphProject || cfg.project;
   const { ready: entries, held } = split(workEntries(work, project));
-  const proposals = readLiveTasks(cfg)
+  const proposals = [...readLiveTasks(cfg), ...readTasks(join(root, cfg.tasksDir, DONE_DIR))]
     .filter((t) => t.meta.work === slug)
     .map((t) => [t, proposedSection(t.text)])
     .filter(([, section]) => section);
