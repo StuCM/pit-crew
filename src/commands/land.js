@@ -18,7 +18,7 @@ import { LAND_MODES, statuses } from '../lib/config.js';
 import { branchTip, git, gitLines, headSha, isTaskState } from '../lib/git.js';
 import { findTask } from '../lib/handover.js';
 import { setField } from '../lib/task.js';
-import { readWorks, sections } from '../lib/wall.js';
+import { cardLine, cardOf, readWorks } from '../lib/wall.js';
 import {
   baseParts,
   branchMerged,
@@ -147,9 +147,6 @@ export const privateMention = (cfg, id, text) => {
   return null;
 };
 
-const cardLine = (card, label) =>
-  new RegExp(`^\\*\\*${label}:\\*\\*[ \\t]*(.+(?:\\n(?!\\*\\*).+)*)`, 'm').exec(card)?.[1].trim();
-
 /** Why this branch must not be pushed, or null. */
 const unpublishable = (cfg, task, lines) => {
   const { name, local, upstream } = baseParts(cfg);
@@ -232,7 +229,7 @@ const openPr = (cfg, task, sharers, draft) => {
   if (git(['rev-parse', '--verify', '--quiet', upstream], cfg.root) === null)
     return stop(`origin has no ${name} to open a PR against`);
 
-  const card = sections(task.text).Card ?? '';
+  const card = cardOf(task);
   const lines = ['What changes', 'How to check'].flatMap((label) => {
     const text = cardLine(card, label);
     return text ? [`**${label}:** ${text}`] : [];

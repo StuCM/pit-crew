@@ -63,7 +63,10 @@ test('the main checkout left on a task branch is warned about, first', () => {
 
 test('the orchestrator, a side chat and an unclaimed repo each hear their own role', () => {
   const root = repo(true);
-  assert.match(say(root, 'a'), /No coordinator is set.*Your session id is a\./);
+  const alone = say(root, 'a');
+  assert.match(alone, /This chat can take a piece of work from start to finish.*session id is a\./);
+  assert.match(alone, /crew work <slug> lead/);
+  assert.doesNotMatch(alone, /coordinator|orchestrator/i);
   claim(root, 'a');
   assert.match(say(root, 'a'), /You are the coordinator for t, titled Coordinator · t/);
   assert.match(
@@ -72,21 +75,33 @@ test('the orchestrator, a side chat and an unclaimed repo each hear their own ro
   );
 });
 
+test('a side chat takes its own work, tells the coordinator, and stops only for a clash', () => {
+  const root = repo(true);
+  claim(root, 'a');
+  const side = say(root, 'b');
+  assert.match(side, /can take a piece of work from start to finish/);
+  assert.match(side, /send it one short heads-up .* carry on without waiting/);
+  assert.match(side, /Stop only for a clash: .* Put that to the coordinator/);
+  const coordinator = say(root, 'a');
+  assert.match(coordinator, /sends you a heads-up once its card is approved, and carries on/);
+  assert.match(coordinator, /sends you a clash is waiting: settle it/);
+});
+
 test('every role text tells a card-started worker that its prompt wins', () => {
   const root = repo(true);
-  const worker = /you are its worker, not the orchestrator: enter its worktree/;
+  const worker = /you are its worker and nothing else: enter its worktree/;
   assert.match(say(root, 'a'), worker);
   claim(root, 'a');
   assert.match(say(root, 'a'), worker);
   assert.match(say(root, 'b'), worker);
 });
 
-test('empty or invalid stdin still gets the no-orchestrator text', () => {
+test('empty or invalid stdin still gets the text for a repo with no coordinator', () => {
   const root = repo(true);
   for (const input of ['', 'not json']) {
     assert.match(
       JSON.parse(hook(root, input)).hookSpecificOutput.additionalContext,
-      /No coordinator is set/,
+      /This chat can take a piece of work/,
     );
   }
 });
@@ -165,14 +180,32 @@ test("a work's lead hears that it leads that work, and that work's digest, not t
     join(root, '.claude', 'crew', 'work', 'other.json'),
     JSON.stringify({ title: 'Other thing', stage: 'spec' }),
   );
-  claim(root, 'a');
   execFileSync('node', [CLI, 'work', 'smm', 'lead', 'L'], { cwd: root });
+  assert.doesNotMatch(say(root, 'L'), /coordinator/i);
+  claim(root, 'a');
   const said = say(root, 'L');
   assert.match(said, /You lead one piece of work in t: SMM labels \[smm\]/);
   assert.match(said, /crew task new <slug> --work smm/);
+  assert.match(said, /is the coordinator: tell it what you are starting/);
+  assert.match(said, /Stop only for a clash/);
   assert.match(said, /Where your work stands \(crew digest smm\)/);
   assert.doesNotMatch(said, /Other thing/);
   assert.doesNotMatch(said, /You are a side chat/);
+});
+
+test('a coordinator that leads a work of its own is still told it coordinates, with the whole digest', () => {
+  const root = withWork();
+  writeFileSync(
+    join(root, '.claude', 'crew', 'work', 'other.json'),
+    JSON.stringify({ title: 'Other thing', stage: 'spec' }),
+  );
+  claim(root, 'a');
+  execFileSync('node', [CLI, 'work', 'smm', 'lead', 'a'], { cwd: root });
+  const said = sayWith(root, { session_id: 'a', source: 'compact' });
+  assert.match(said, /You are the coordinator for t/);
+  assert.match(said, /sends you a clash is waiting/);
+  assert.match(said, /You lead one piece of work in t: SMM labels \[smm\]/);
+  assert.match(said, /Where things stand — t.*Other thing/s);
 });
 
 /** The hook run in-process, with the sweep recorded rather than started. */

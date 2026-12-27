@@ -60,6 +60,10 @@ on every page.
 **How to check:** open the page.
 
 **I assumed:** Stu wants this, says the plan.
+
+**Won't do:** say three.
+
+**Files:** one.
 `;
 
 const spec = ({ id = '007', title = 'Say two', card = CARD, status = 'draft', more = '' } = {}) =>
@@ -117,7 +121,8 @@ const ready = ({ land = null, overrides = {}, message = 'fix(a): say two', ...te
   process.env.PATH = `${join(state, 'bin')}${delimiter}${basePath}`;
 
   const file = join(root, '.claude', 'tasks', '007-thing.md');
-  writeFileSync(file, spec(text));
+  // Approved already, so approve dates it whatever the card says.
+  writeFileSync(file, spec({ status: 'approved', ...text }));
   const cfg = config(root, { project: root.split('/').pop(), land, ...overrides });
   const it = { root, origin, state, file, cfg, tree: `${root}-007` };
   it.meta = () => frontmatter(readFileSync(file, 'utf8'));
@@ -700,7 +705,7 @@ test('a task approved with its group lands; dispatching one never dates its appr
   const brief = { shape: 'new', direction: 'x', rejected: ['none considered'] };
   writeFileSync(
     join(it.root, WORK_DIR, 'smm.json'),
-    JSON.stringify({ title: 'SMM', brief, challenge: { skipped: 'small' } }),
+    JSON.stringify({ title: 'SMM', brief, challenge: { verdict: 'HOLDS' } }),
   );
   setField(it.file, 'status', 'draft');
   assert.equal(quiet(() => work(it.cfg, ['smm', 'approve'])).code, 0);
@@ -768,4 +773,18 @@ test("run from a worktree, landing follows the home checkout's config and local 
   assert.equal(got.status, 0, got.stderr);
   nothingPublished(it);
   assert.equal(it.meta().status, 'done');
+});
+
+test('a card made from the task template is what the PR says, without the build notes', () => {
+  const template = readFileSync(new URL('../templates/task.md', import.meta.url), 'utf8');
+  const card = template
+    .slice(template.indexOf('## Card'), template.indexOf('## Goal'))
+    .replace(/(\*\*[^*]+:\*\*) <[^>]*>/g, '$1 open the page.');
+  const it = ready({ land: 'pr', card });
+  const got = it.land();
+  assert.equal(got.code, 0, got.out);
+  assert.equal(
+    it.prs()[0].body,
+    '**What changes:** open the page.\n\n**How to check:** open the page.\n\n- [ ] tested',
+  );
 });

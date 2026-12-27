@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { contractChanges } from '../src/commands/gate.js';
 import { taskForBranch } from '../src/lib/roles.js';
 import { mainRoot } from '../src/lib/worktrees.js';
-import { config, sandbox, writeTask } from './helpers.js';
+import { CARD, config, sandbox, writeTask } from './helpers.js';
 
 const CLI = new URL('../src/cli.js', import.meta.url).pathname;
 const env = { ...process.env, CREW_TASK: '' };
@@ -30,6 +30,7 @@ files:
 
 # A thing
 
+${CARD}
 ## Definition of done
 - [ ] a.txt says two
 
@@ -263,7 +264,7 @@ test('approving a group keeps what each of its tasks said', () => {
     join(root, '.claude', 'crew', 'work', 'smm.json'),
     JSON.stringify({
       brief: { shape: 'new', direction: 'x', rejected: ['none considered'] },
-      challenge: { skipped: 'small' },
+      challenge: { verdict: 'HOLDS' },
     }),
   );
   ok(crew(root, ['work', 'smm', 'approve']));

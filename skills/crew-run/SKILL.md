@@ -11,8 +11,8 @@ Refuse to start unless `status:` is `approved`. A `draft` goes back to
 Once it is `approved`, start it. Do not ask the person whether to run it:
 approving the spec was the go-ahead.
 
-Each task gets **its own session and its own worktree**. The orchestrator does
-not implement, does not review, and does not watch. It hands over, then reads
+Each task gets **its own session and its own worktree**. This chat does not
+implement, does not review, and does not watch. It hands over, then reads
 the board.
 
 ## A group
@@ -33,12 +33,31 @@ the card's order (`crew work <slug>` lists them).
 A task dispatch refuses as held by an open question waits for the person's
 answer. Say which question, and carry on with the rest.
 
+## A task that waits for another
+
+A task with `after:` starts once every task it names is merged, and dispatch
+refuses it until then, saying which it waits for. Before you try one, run:
+
+```sh
+crew tidy --worktrees
+```
+
+That is what sees a pull request merged since this chat started. Then dispatch
+it. Do this whenever a task lands, and when the person says something is merged
+or asks where things stand. Start each one whose wait is over **without
+asking**: it was approved with the rest.
+
+- **Still waiting**: say in a line what it waits for, and carry on.
+- **The base branch is behind**: dispatch cuts from the local one. Ask the
+  person to update it, with the command, then dispatch again.
+
 ## 1. Check it can run alongside what is already in flight
 
 Read the board. If another in-flight task declares any of the same `files:`,
-**do not start this one** — say which task it collides with and offer to queue
-it. Two sessions editing the same module will conflict at merge and you pay for
-both.
+**do not start this one**. If it is this work's own task, start this one when
+that lands. If it is another's, that is a clash: put it to the coordinator
+(`crew coordinator show`), or to the person if there is none. Two sessions
+editing the same module will conflict at merge and you pay for both.
 
 Git's half of the question — unmerged branches already carrying commits on
 these files — is asked by the dispatch itself in step 2.
@@ -63,7 +82,8 @@ so first make sure no worker is still on it.
 `collisions` in the result lists unmerged branches that already touch these
 files. It never stops the dispatch — stale and backup branches would block
 everything — so mention them in one line and carry on. `--force` overrides
-only a pilot or an open question holding the task, never on your own call.
+only a pilot, an open question or an `after:` holding the task, never on your own
+call.
 
 ## 3. Hand over
 
@@ -131,11 +151,11 @@ The task file's `status:` tells you what happened:
   leaves the branch or merges, and removes the worktree. Tell the person in a
   line or two what happened, with the PR's link or the `git switch` it prints.
   If it stopped, lead with its reason. Then record what was learnt:
-  `/crew:crew-close`, step 4.
+  `/crew:crew-close`, step 4. Then start any task that waited for this one.
   **If the worker departed from the card** (its notes say the spec was wrong,
   or it built something the card does not say), run `crew land <id> branch`
   instead, say what differs, and ask.
-- `done` → it is merged. Crew sets this itself; nothing to do.
+- `done` → it is merged. Crew sets this itself. Start any task that waited for it.
 - `pending-<env>` → code-complete, and only that environment can prove it. Run
   `crew land <id>` here too: it frees the branch, or opens a draft pull request
   where the project sets `draftUnchecked`. Tell the user what to check, and how

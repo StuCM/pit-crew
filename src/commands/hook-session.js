@@ -1,5 +1,5 @@
-// SessionStart hook: in a repository that uses crew, tell the orchestrator
-// session to route work through crew-spec before it touches code.
+// SessionStart hook: in a repository that uses crew, tell the session
+// to route work through crew-spec before it touches code.
 //
 // The skill's description alone did not do it. The eval suite found Claude
 // fixing a two-file bug directly in a crew repository with crew-spec in its
@@ -23,18 +23,21 @@ import { ledBy, mainRoot } from './work.js';
 
 export const CONTEXT = [
   'This repository uses crew (.claude/crew.config.json).',
-  'Before changing any code for a bug fix, feature or other change, load the crew:crew-spec skill and follow it, however small the change looks.',
-  'It decides whether the work is done inline, specified for a worker, or planned first, and it asks what the person knows before anything is searched.',
+  'When the person wants a bug fixed, a feature added or anything else changed, load the crew:crew-spec skill before you search, read or edit any code, however small the change looks, and also when they only want it looked into first.',
+  'It decides whether the work is done inline or gets a card the person approves first, and it sends a scout to do the looking.',
   'A question about how the code works needs no skill: answer it.',
 ].join(' ');
 
-const NONE =
-  'No coordinator is set for this repo. Mention this once when the person starts work that crew would spec. Suggest making this chat the coordinator, or the lead of that one piece of work; do not claim either without being told.';
+const WHOLE =
+  'can take a piece of work from start to finish: spec it, run it and land it, through crew-spec, crew-run and crew-close. When you take one on, run `crew work <slug> lead <session-id>`, so that a compaction gives you its record back.';
+
+const CLASH =
+  'Stop only for a clash: another task in flight declares the same files, or both need the same number, name or schema. Put that to the coordinator, or to the person if that chat is gone.';
 
 // A desktop card's chat starts here in the main checkout, before it moves
 // into the task's worktree, so it hears a role text it must not follow.
 const WORKER =
-  'If your prompt hands you a crew task for the crew-worker skill, you are its worker, not the orchestrator: enter its worktree as the prompt says and follow crew-worker instead.';
+  'If your prompt hands you a crew task for the crew-worker skill, you are its worker and nothing else: enter its worktree as the prompt says and follow crew-worker instead.';
 
 /**
  * The person's own checkout left on a task branch: the trap of testing one
@@ -44,17 +47,24 @@ export const wrongBranch = (cfg, branch) =>
   `Note first: the main checkout is on ${branch}, a crew task branch, not ${cfg.baseBranch}. Tell the person before changing anything: it is usually left over from trying that task. \`git switch ${cfg.baseBranch}\` puts it back; \`crew preview\` tries a task without moving this checkout at all.`;
 
 const leadText = (cfg, work) =>
-  `You lead one piece of work in ${cfg.project}: ${work.title ?? work.slug} [${work.slug}], titled ${work.lead.title ?? `${work.slug} · lead`}. Ask, scout, spec, get approval, run and close it here, through crew-spec, crew-run and crew-close; number its tasks with \`crew task new <slug> --work ${work.slug}\`. Report through the work file, not messages: decide, answer and stage are what the coordinator and the digest read. Anything outside this work: \`crew park --from ${work.slug}\`. Start with \`crew digest ${work.slug}\`.`;
+  `You lead one piece of work in ${cfg.project}: ${work.title ?? work.slug} [${work.slug}], titled ${work.lead.title ?? `${work.slug} · lead`}. Ask, scout, spec, get approval, run and close it here, through crew-spec, crew-run and crew-close; number its tasks with \`crew task new <slug> --work ${work.slug}\`. Report progress through the work file, not messages: decide, answer and stage are what the digest reads. Anything outside this work: \`crew park --from ${work.slug}\`. Start with \`crew digest ${work.slug}\`.`;
 
 const roleText = (cfg, id) => {
   const led = ledBy(cfg, id);
-  if (led) return leadText(cfg, led);
   const claim = readClaim(cfg);
-  if (!claim) return NONE;
-  if (claim.session === id) {
-    return `You are the coordinator for ${cfg.project}, titled ${claim.title}: the overview, the priorities, and starting new work. Each piece of work is led in its own chat (\`crew work <slug> lead <session-id>\`); hand a work to its lead rather than running it here, and read leads' progress from the digest, not from messages. Side chats will send you proposals: fit each against the tasks in flight, say plainly if it conflicts, and give it a task number only when it becomes a spec.`;
+  const coordinates = Boolean(id) && claim?.session === id;
+  if (led && !coordinates) {
+    const tell = claim
+      ? ` ${claim.title} is the coordinator: tell it what you are starting once a card is approved, do not ask, and carry on. ${CLASH}`
+      : '';
+    return `${leadText(cfg, led)}${tell}`;
   }
-  return `${claim.title} is the coordinator (claimed ${claim.claimed}). You are a side chat. If the person wants this chat to lead a piece of work, follow crew-orchestrate, "Leading a piece of work". Otherwise answer questions and make small inline edits (say you are doing so). Do not number tasks, write to ${cfg.tasksDir}, or run crew-run/crew-close. For anything bigger, send the coordinator a proposal (what, why, the files you think it touches) with the session tools, tell the person it was sent, and carry on. If that chat is gone, the person can make this one the coordinator.`;
+  if (!claim) return `This chat ${WHOLE}`;
+  if (coordinates) {
+    const alsoLeads = led ? ` ${leadText(cfg, led)}` : '';
+    return `You are the coordinator for ${cfg.project}, titled ${claim.title}: the overview, the priorities, splitting a big idea across chats, and settling clashes, including ones a file list does not show. Each piece of work is led in its own chat (\`crew work <slug> lead <session-id>\`); read its progress from the digest, not from messages. Nobody has to ask you before starting. A chat sends you a heads-up once its card is approved, and carries on: check it against the work in flight, and reply only if it clashes. A chat that stops and sends you a clash is waiting: settle it, or put it to the person.${alsoLeads}`;
+  }
+  return `${claim.title} is the coordinator (claimed ${claim.claimed}). You are a side chat, and ${WHOLE} Tell the coordinator, do not ask: once the card is approved, send it one short heads-up with the session tools (the work, and the files it expects to change), and carry on without waiting. If there is no such tool, or that chat is gone, say so in a line and carry on. ${CLASH}`;
 };
 
 // Puts the plugin's bin/ first on PATH for every later Bash command, so agents run `crew` as one process, not under npx.
@@ -77,7 +87,8 @@ const exportPath = () => {
 const standing = (cfg, id, source) => {
   // A lead hears its own work in full, not the whole repository.
   const led = ledBy(cfg, id);
-  if (led) {
+  const claim = readClaim(cfg);
+  if (led && claim?.session !== id) {
     try {
       const head =
         source === 'compact'
@@ -88,7 +99,6 @@ const standing = (cfg, id, source) => {
       return '';
     }
   }
-  const claim = readClaim(cfg);
   if (claim && claim.session !== id) return '';
   try {
     const data = digestData(cfg);

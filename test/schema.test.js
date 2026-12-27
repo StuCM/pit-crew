@@ -113,6 +113,18 @@ test('every file crew writes fits its schema', () => {
   assert.deepEqual(memoryProblems(root, cfg.tasksDir), []);
 });
 
+test('after: is one task id or a list of them', () => {
+  const root = sandbox();
+  const read = (after) => {
+    writeTask(root, '024-a.md', spec('024').replace('files:', `${after}\nfiles:`));
+    return validate(loadSchema('task'), readTasks(join(root, '.claude', 'tasks'))[0].meta);
+  };
+  assert.deepEqual(read('after: 023'), []);
+  assert.deepEqual(read('after:\n  - 022\n  - 023'), []);
+  assert.equal(read('after: 022, 023').length > 0, true);
+  assert.equal(read('after:\n  - the first one').length > 0, true);
+});
+
 test('doctor names a misnamed field, a bad id and a broken file', () => {
   const root = sandbox();
   mkdirSync(join(root, WORK_DIR), { recursive: true });

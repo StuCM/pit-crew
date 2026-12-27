@@ -21,7 +21,10 @@ the memory graph and the work (`git_log`, `git_show`, `graph_chain`,
 - the work file, `.claude/crew/work/<slug>.json`: its **brief** (shape,
   target, direction, rejected alternatives, what the person decided, what they
   only explored) and the scout's findings
-- the draft task files that carry `work: <slug>`
+- the draft task files that carry `work: <slug>`. Each opens with a **card**,
+  which is all the person reads to approve it: where the card promises what the
+  build notes do not deliver, or the notes do what the card does not say, raise
+  it as a point
 - the person's own words where the orchestrator quoted them
 - the slugs of the other pieces of work in flight
 
@@ -95,7 +98,7 @@ person a round of thinking for nothing.
 
 ## What you return
 
-At most four points, the most expensive first. Each one:
+Every point worth the person's answer, the most expensive first. Each one:
 
 ```
 <n>. <the question, one sentence the person can answer yes or no, or by choosing>

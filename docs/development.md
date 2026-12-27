@@ -10,8 +10,8 @@ compare against a retired option id. Each case then checks one behaviour:
 
 | case | checks |
 |---|---|
-| `spec-asks-first` | crew-spec loads, asks 3–5 numbered questions, touches no code |
-| `spec-one-scout-for-several-fixes` | one scout for both fixes; the orchestrator does not read the code itself |
+| `spec-asks-first` | a request becomes a challenged card with its assumptions listed, with no interview, and it stops for a yes |
+| `spec-one-scout-for-several-fixes` | one scout for both fixes; the chat does not read the code itself |
 | `scout-finds-prior-fix-and-every-instance` | the scout cites #855, the helper, the instance nobody mentioned, and its brief keeps its format |
 | `spec-answers-a-question` | a question is answered, with no spec and no scout |
 | `spec-typo-is-fixed-inline` | a typo is fixed directly, with no task |

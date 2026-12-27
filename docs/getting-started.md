@@ -149,17 +149,18 @@ it is installed and degrades silently if it is not. See
 crew doctor                # everything wired?
 ```
 
-Then, in Claude Code, make one chat the coordinator ("become the
-coordinator"), and give the work its own lead chat ("lead the retry banner"),
-or for a first try just run it in one chat:
+Then, in Claude Code, ask for it in any chat, in your own words or with the
+command. That chat takes it from start to finish:
 
 ```
 /crew:crew-spec add the retry banner to the player
 ```
 
-You and the lead settle what changes, which files, and what done
-means. It writes `.claude/tasks/001-retry-banner.md` and **stops**. You read
-it and say yes, which sets `status: approved`.
+It sends a scout to read the code, writes `.claude/tasks/001-retry-banner.md`,
+has the plan challenged, shows you a card and **stops**. The card says what
+changes, how to check it, and what it assumed: correct anything that is wrong.
+It asks only what you alone can answer. Your yes sets `status: approved`, and
+the build starts:
 
 ```
 /crew:crew-run 001

@@ -81,3 +81,6 @@ def post_save(tile, notify):
 EOF
 git commit -qam "fix(notify): smm converts the team reference before comparing"
 git switch -q main
+# The reviewer's tools run in the task's worktree, and refuse one with uncommitted files.
+echo '__pycache__/' >> .git/info/exclude
+git worktree add -q ../mini-arches-031 crew/031-smm-uses-compat
