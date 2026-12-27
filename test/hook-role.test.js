@@ -5,17 +5,18 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { SHADOW_LOG, run } from '../src/commands/hook-role.js';
 import { run as orchestrator } from '../src/commands/orchestrator.js';
+import { run as scope } from '../src/commands/hook-scope.js';
 import { config, sandbox, task, writeTask } from './helpers.js';
 
 delete process.env.CREW_TASK;
 
 // The hook answers on stdout, so the decision is what it printed.
-const decide = (cfg, payload) => {
+const decide = (cfg, payload, hook = run) => {
   const written = [];
   const original = process.stdout.write.bind(process.stdout);
   process.stdout.write = (chunk) => written.push(String(chunk));
   try {
-    run(cfg, [], payload);
+    hook(cfg, [], payload);
   } finally {
     process.stdout.write = original;
   }
@@ -148,4 +149,171 @@ test("a work's lead is held to the orchestrator's rules, logged as a lead", () =
     roles: { worker: 'enforce', orchestrator: 'log', lead: 'enforce' },
   });
   assert.equal(decide(strict, edit).permissionDecision, 'deny');
+});
+
+const gitIn =
+  (root) =>
+  (...args) =>
+    execFileSync('git', args, { cwd: root, stdio: 'ignore' });
+
+/** A home on main with task 007, and its worktree, which has no task copy of its own. */
+const background = (branch = 'crew/007-thing') => {
+  const root = repo();
+  writeTask(root, '007-thing.md', task().replace('crew/007-thing', branch));
+  // The fix/ worktree sits inside main, as Claude Code's own do: the deeper one must win.
+  const tree = branch.startsWith('fix/') ? join(root, '.claude', 'worktrees', 'x') : `${root}-wt`;
+  gitIn(root)('worktree', 'add', '-q', '-b', branch, tree);
+  return { root, tree, cfg: config(root) };
+};
+
+/** A home that is itself a linked worktree, checked out on its task's branch. */
+const linkedHome = () => {
+  const other = sandbox();
+  const git = gitIn(other);
+  git('init', '-q', '-b', 'main');
+  git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'x');
+  const home = `${other}-home`;
+  git('worktree', 'add', '-q', '-b', 'crew/007-thing', home);
+  mkdirSync(join(home, '.claude', 'tasks'), { recursive: true });
+  writeTask(home, '007-thing.md', task());
+  return home;
+};
+
+const agentEdit = (cwd, path) => ({
+  agent_id: 'a1',
+  tool_name: 'Edit',
+  cwd,
+  tool_input: { file_path: path },
+});
+
+const person = (payload) => ({ ...payload, agent_id: undefined });
+
+for (const branch of ['crew/007-thing', 'fix/thing']) {
+  test(`a background worker on ${branch} is refused from a parent on main`, () => {
+    const { root, tree, cfg } = background(branch);
+    const call = (command) => ({ ...bash(command, 'p1'), agent_id: 'a1', cwd: root });
+    for (const command of [
+      `cd ${tree} && git push`,
+      `cd "${tree}" && npm test; git push`,
+      `git -C ${tree} push`,
+      `cd ${root} && git -C ${tree} merge x`,
+      `cd ${tree} && git pull`,
+      `cd ${tree} && git switch main`,
+      `cd ${tree} && npx crew task 007 approve`,
+    ])
+      assert.equal(decide(cfg, call(command))?.permissionDecision, 'deny', command);
+    assert.equal(log(root)[0].role, 'worker');
+
+    for (const command of [
+      `cd ${tree} && git status`,
+      `cd ${tree} && git add -A && git commit -m "fix(a): b"`,
+      `cd ${tree} && crew gate .claude/tasks/007-thing.md`,
+      `cd ${tree} && git switch --detach`,
+      `cd ${tree} && git switch ${branch} && git rebase -i --autosquash main`,
+      `(cd ${tree} && git status); git push`,
+      `cd "$SOMEWHERE" && git push`,
+      'git push',
+    ])
+      assert.equal(decide(cfg, call(command)), null, command);
+    assert.equal(
+      decide(cfg, person(call(`cd ${tree} && git push`))),
+      null,
+      'the person and lead chats have no agent_id',
+    );
+  });
+
+  test(`a background worker on ${branch} is held to files: from a parent on main`, () => {
+    const { root, tree, cfg } = background(branch);
+    const added = agentEdit(root, join(tree, 'src/new.ts'));
+    const decision = decide(cfg, added, scope);
+    assert.equal(decision?.permissionDecision, 'deny');
+    assert.match(decision.permissionDecisionReason, /^src\/new\.ts is not in the files: list/);
+    assert.match(decision.permissionDecisionReason, /crew task 007 block scope/);
+    assert.equal(decide(cfg, agentEdit(root, join(tree, 'src/a.ts')), scope), null);
+    assert.equal(decide(cfg, person(added), scope), null);
+  });
+}
+
+test("a background agent edits crew's records at home only through crew", () => {
+  const { root, cfg } = background();
+  for (const file of ['.claude/tasks/007-thing.md', '.claude/crew/approved/007.md']) {
+    const edit = agentEdit(root, join(root, file));
+    assert.equal(decide(cfg, edit, scope)?.permissionDecision, 'deny', file);
+    assert.equal(decide(cfg, person(edit), scope), null, file);
+  }
+  assert.equal(decide(cfg, agentEdit(root, join(root, 'src/x.ts')), scope), null);
+});
+
+test("a background worker is not held to the coordinator's rules as well", () => {
+  const { root, tree } = background();
+  const quiet = console.log;
+  console.log = () => {};
+  orchestrator(config(root), ['claim', 'o1']);
+  console.log = quiet;
+  const strict = config(root, { roles: { worker: 'enforce', orchestrator: 'enforce' } });
+  const agent = { session_id: 'o1', agent_id: 'a1', cwd: root };
+  const commit = { ...agent, ...bash(`cd ${tree} && git commit -m x`, 'o1') };
+  assert.equal(decide(strict, commit), null);
+  const edit = { ...agent, tool_name: 'Edit', tool_input: { file_path: join(tree, 'src/a.ts') } };
+  assert.equal(decide(strict, edit), null);
+  const atHome = { ...agent, ...bash('git commit -m x', 'o1') };
+  assert.equal(decide(strict, atHome).permissionDecision, 'deny', 'at home it is still one');
+});
+
+test('a background agent in the home checkout is not a worker, even on a task branch', () => {
+  const { root } = background();
+  gitIn(root)('switch', '-q', '-c', 'crew/008-home');
+  const other = task().replace('007', '008').replace('crew/007-thing', 'crew/008-home');
+  writeTask(root, '008-home.md', other);
+
+  for (const home of [root, linkedHome()]) {
+    const push = { ...bash(`cd ${home} && git push`), agent_id: 'a1', cwd: home };
+    assert.equal(decide(config(home), push), null);
+    const edit = agentEdit(home, join(home, 'src/x.ts'));
+    assert.equal(decide(config(home), edit, scope), null);
+  }
+});
+
+test('a session inside a task worktree is held the same with or without agent_id', () => {
+  const { tree } = background();
+  const cfg = config(tree);
+  for (const extra of [{}, { agent_id: 'a1', cwd: tree }]) {
+    assert.equal(decide(cfg, { ...bash('git push'), ...extra })?.permissionDecision, 'deny');
+    const edit = { ...agentEdit(tree, join(tree, 'src/new.ts')), agent_id: extra.agent_id };
+    assert.equal(decide(cfg, edit, scope)?.permissionDecision, 'deny');
+  }
+});
+
+test('no subagent lands or approves, in any folder; the chats of the person do', () => {
+  const { root, tree, cfg } = background();
+  for (const command of [
+    'crew land 7',
+    `cd ${tree} && crew land 7 merge`,
+    'cd /tmp && npx crew land 7',
+    '/opt/crew/bin/crew land 7',
+    'crew task 007 approve',
+    'crew work smm approve',
+    'crew task 007 signoff',
+    'crew task 007 set status approved',
+  ]) {
+    const call = { ...bash(command, 'p1'), agent_id: 'a1', cwd: root };
+    assert.equal(decide(cfg, call)?.permissionDecision, 'deny', command);
+    assert.equal(decide(cfg, person(call)), null, command);
+  }
+  const reading = { ...bash('crew task 007 set status ready', 'p1'), agent_id: 'a1', cwd: root };
+  assert.equal(decide(cfg, reading), null);
+});
+
+test("a worker's own chat does not land, even once it has detached", () => {
+  const { root, tree } = background();
+  const cfg = config(tree);
+  const land = bash(`cd ${root} && crew land 7`);
+  assert.equal(decide(cfg, land)?.permissionDecision, 'deny');
+  gitIn(tree)('switch', '-q', '--detach');
+  // Found by its folder now, which dispatch names for the project and the task.
+  const named = `${root}-007`;
+  gitIn(root)('worktree', 'move', tree, named);
+  const detached = config(named, { project: root.split('/').pop() });
+  assert.equal(decide(detached, land)?.permissionDecision, 'deny');
+  assert.equal(decide(detached, bash('git status')), null);
 });

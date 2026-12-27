@@ -2,31 +2,45 @@
 // argument means, where its worktree goes, and the brief its session starts
 // with, so the brief does not depend on which route started the session.
 
-import { basename, join, relative, resolve } from 'node:path';
-import { readTask, readTasks } from './task.js';
+import { existsSync } from 'node:fs';
+import { basename, dirname, join, relative, resolve } from 'node:path';
+import { readTask, readTasks, TASK_FILE } from './task.js';
+import { DONE_DIR, inFlightCopy, mainRoot, taskPath } from './worktrees.js';
 
-/** A task by id (`7`, `007`) or by path. Null if neither finds one. */
+/**
+ * A task by id (`7`, `007`), file name or path, read from its one file whichever checkout asks.
+ * One filed as done has `filed: true`: it can be read, and nothing may change it. Null if none.
+ */
 export const findTask = (cfg, arg) => {
   if (arg == null || arg === '') return null;
   const text = String(arg);
+  const main = mainRoot(cfg);
+  // `file` stays relative to the tasks folder's own checkout: git pathspecs are built from it.
+  const load = (name) => {
+    const path = taskPath(cfg, name);
+    const filed = join(main, cfg.tasksDir, DONE_DIR, name);
+    if (existsSync(path) || !existsSync(filed)) return readTask(path, join(cfg.tasksDir, name));
+    return { ...readTask(filed, join(cfg.tasksDir, DONE_DIR, name)), filed: true };
+  };
   if (/^\d+$/.test(text)) {
     const id = text.padStart(3, '0');
-    return readTasks(join(cfg.root, cfg.tasksDir)).find((task) => task.id === id) ?? null;
+    const withId = (dir) => readTasks(dir).find((task) => task.id === id);
+    const found = withId(join(main, cfg.tasksDir)) ?? withId(join(main, cfg.tasksDir, DONE_DIR));
+    return found ? load(found.file) : null;
   }
   const path = resolve(cfg.root, text);
+  const inTasks = [cfg.root, main].some((root) =>
+    [resolve(root, cfg.tasksDir), resolve(root, cfg.tasksDir, DONE_DIR)].includes(dirname(path)),
+  );
   try {
-    return readTask(path, relative(cfg.root, path));
+    if (inTasks || TASK_FILE.test(text)) return load(basename(path));
+    const file = relative(cfg.root, path);
+    // A path outside the checkout breaks the gate's pathspecs, and it would read a dirty tree as clean.
+    return file.startsWith('..') ? null : readTask(path, file);
   } catch {
     return null;
   }
 };
-
-/** The name worktrees are prefixed with: the project, else the folder. */
-export const projectName = (cfg) =>
-  cfg.project && cfg.project !== 'CHANGE-ME' ? cfg.project : basename(cfg.root);
-
-export const worktreePath = (cfg, task) =>
-  resolve(cfg.root, cfg.worktreeDir, `${projectName(cfg)}-${task.id}`);
 
 export const branchFor = (cfg, task) =>
   task.meta.branch || `${cfg.branchPrefix}${task.id}-${task.meta.slug || 'task'}`;
@@ -35,7 +49,7 @@ export const modelFor = (cfg, task) => task.meta.model || cfg.models.default;
 
 /** Exactly the brief crew-run hands over, and nothing more. */
 export const briefFor = (cfg, task) =>
-  `Use the crew-worker skill for task ${join(cfg.tasksDir, basename(task.path))}. ` +
+  `Use the crew-worker skill for task ${inFlightCopy(cfg, task) ?? task.path}. ` +
   'You are in a worktree; the spec is the brief.';
 
 /**

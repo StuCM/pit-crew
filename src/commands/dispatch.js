@@ -2,16 +2,24 @@
 // never needed a model.
 
 import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
-import { dirname, join, relative } from 'node:path';
+import { dirname, join } from 'node:path';
 import { worktrees } from '../lib/changes.js';
-import { CONFIG_PATH } from '../lib/config.js';
-import { git } from '../lib/git.js';
-import { branchFor, briefFor, cardFor, findTask, modelFor, worktreePath } from '../lib/handover.js';
+import { CONFIG_PATH, LOCAL_PATH } from '../lib/config.js';
+import { git, headSha } from '../lib/git.js';
+import { branchFor, briefFor, cardFor, findTask, modelFor } from '../lib/handover.js';
 import { setField } from '../lib/task.js';
+import {
+  mainRoot,
+  readApproved,
+  saveApproved,
+  setHome,
+  taskTrees,
+  worktreePath,
+} from '../lib/worktrees.js';
 import { run as board } from './board.js';
 import { run as log } from './log.js';
 import { findCollisions } from './preflight.js';
-import { heldBy, pilotHolds, workPath } from './work.js';
+import { heldBy, pilotHolds } from './work.js';
 import { readWorks } from '../lib/wall.js';
 
 // board and log report on stdout, which --json keeps for the result alone.
@@ -30,9 +38,14 @@ const quietly = (fn) => {
  * when it refuses; nothing on disk has changed then. Collisions are reported,
  * never refused; `force` overrides only a pilot or an open question holding it.
  */
-export const dispatch = (cfg, task, { force = false } = {}) => {
+export const dispatch = (config, task, { force = false } = {}) => {
+  const cfg = { ...config, root: mainRoot(config) };
   if (task.meta.status !== 'approved') {
-    return { ok: false, reason: `task ${task.id} is ${task.meta.status}, not approved` };
+    const restart =
+      task.meta.status === 'building'
+        ? ` — if its worker stopped, crew task ${task.id} set status approved, then dispatch again`
+        : '';
+    return { ok: false, reason: `task ${task.id} is ${task.meta.status}, not approved${restart}` };
   }
 
   // A reviewer's question about the approach holds every task it names, so
@@ -50,7 +63,7 @@ export const dispatch = (cfg, task, { force = false } = {}) => {
   if (!force && pilot) {
     return {
       ok: false,
-      reason: `${pilot.id} pilots ${work.slug} and is ${pilot.meta.status}: the rest wait until it is done`,
+      reason: `${pilot.id} pilots ${work.slug} and is ${pilot.meta.status}: the rest wait until it is ready`,
     };
   }
 
@@ -59,6 +72,14 @@ export const dispatch = (cfg, task, { force = false } = {}) => {
   const path = worktreePath(cfg, task);
   const existing = worktrees(cfg.root).find((tree) => tree.branch === branch);
 
+  if (existing && !taskTrees(cfg).some((t) => t.path === existing.path)) {
+    return {
+      ok: false,
+      reason: `${branch} is checked out in ${existing.path}: switch that to another branch first`,
+    };
+  }
+
+  let startSha = null;
   if (!existing) {
     if (existsSync(path)) {
       return { ok: false, reason: `${path} already exists and is not this task's worktree` };
@@ -74,14 +95,17 @@ export const dispatch = (cfg, task, { force = false } = {}) => {
       cfg.root,
     );
     if (added === null) return { ok: false, reason: `git worktree add ${path} failed` };
+    if (!hasBranch) startSha = headSha(path);
   }
   const tree = existing?.path ?? path;
+  setHome(tree, cfg.root);
 
   // .claude/ is gitignored, so a fresh worktree has none of what the gate
-  // reads, nor a spec that was never committed.
+  // reads. The task and work files are not copied: crew reads this checkout's.
   const copied = [];
-  const briefFile = work ? relative(cfg.root, workPath(cfg.root, work.slug)) : null;
-  for (const rel of [CONFIG_PATH, cfg.projectBrief, relative(cfg.root, task.path), briefFile]) {
+  // One git does not ignore would leave the worktree dirty, and the gate would refuse it.
+  const localPath = git(['check-ignore', '-q', LOCAL_PATH], cfg.root) === null ? null : LOCAL_PATH;
+  for (const rel of [CONFIG_PATH, localPath, cfg.projectBrief]) {
     if (!rel) continue;
     const from = join(cfg.root, rel);
     const to = join(tree, rel);
@@ -91,14 +115,13 @@ export const dispatch = (cfg, task, { force = false } = {}) => {
     copied.push(rel);
   }
 
-  // Only the worktree's copy: the board reads it, and the main copy left alone
-  // means the merge brings the worker's final status in without a conflict.
-  const taskInTree = join(tree, relative(cfg.root, task.path));
-  setField(taskInTree, 'status', 'building');
+  if (!readApproved(cfg, task)) saveApproved(cfg, task);
+  setField(task.path, 'status', 'building');
+  if (startSha) setField(task.path, 'startSha', startSha);
 
   quietly(() => {
     board(cfg, []);
-    log(cfg, [taskInTree, 'dispatch']);
+    log(cfg, [task.path, 'dispatch']);
   });
 
   const model = modelFor(cfg, task);

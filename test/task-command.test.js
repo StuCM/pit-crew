@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { run } from '../src/commands/task.js';
-import { frontmatter } from '../src/lib/task.js';
+import { frontmatter, setField } from '../src/lib/task.js';
 import { config, sandbox, writeTask } from './helpers.js';
 
 const SPEC = (status = 'draft') => `---
@@ -93,11 +94,30 @@ test('approve moves a draft to approved, logs the spec event and renders the boa
   );
 });
 
-test('approve refuses a task that is not a draft', () => {
+test('approve again, from approved or blocked, clears the block and replaces what was approved', () => {
+  const { cfg, path, root } = setup();
+  const kept = join(root, '.claude', 'crew', 'approved', '007.md');
+  call(cfg, ['007', 'approve']);
+  assert.equal(readFileSync(kept, 'utf8'), readFileSync(path, 'utf8'));
+
+  edit(cfg, { old: 'it opens', new: 'it opens twice' });
+  assert.doesNotMatch(readFileSync(kept, 'utf8'), /opens twice/);
+  assert.equal(call(cfg, ['007', 'approve']).code, 0);
+  assert.match(readFileSync(kept, 'utf8'), /opens twice/);
+
+  call(cfg, ['007', 'block', 'worker', 'needs', 'src/b.ts']);
+  edit(cfg, { old: 'opens twice', new: 'opens once' });
+  assert.equal(call(cfg, ['007', 'approve']).code, 0);
+  const meta = frontmatter(readFileSync(path, 'utf8'));
+  assert.deepEqual([meta.status, meta.blocked], ['approved', undefined]);
+  assert.match(readFileSync(kept, 'utf8'), /opens once/);
+});
+
+test('approve refuses a task already being built', () => {
   const { cfg, path } = setup('building');
   const { code, err } = call(cfg, ['007', 'approve']);
   assert.equal(code, 1);
-  assert.match(err[0], /task is building, not draft/);
+  assert.match(err[0], /task is building, not draft, approved or blocked/);
   assert.equal(frontmatter(readFileSync(path, 'utf8')).status, 'building');
 });
 
@@ -220,4 +240,91 @@ test('edit never touches the frontmatter, even when the old text is there', () =
   assert.equal(edit(cfg, { old: 'Holding OK', new: 'Pressing OK' }).code, 0);
   assert.equal(readFileSync(path, 'utf8').split('\n---\n')[0], front);
   assert.match(body(path), /Pressing OK opens a menu/);
+});
+
+const write = (cfg, text) => call(cfg, ['007', 'write'], text);
+const NEW_SPEC = SPEC().replace('Holding OK opens a menu.', 'Rewritten.');
+
+test('write replaces a draft spec verbatim', () => {
+  const { cfg, path } = setup();
+  const { code, out } = write(cfg, NEW_SPEC);
+  assert.equal(code, 0);
+  assert.equal(out[0], path);
+  assert.equal(readFileSync(path, 'utf8'), NEW_SPEC);
+});
+
+test('write refuses an approved spec, a changed id, and schema errors, leaving the file alone', () => {
+  const approved = setup('approved');
+  assert.match(write(approved.cfg, NEW_SPEC).err[0], /not draft/);
+  assert.equal(readFileSync(approved.path, 'utf8'), SPEC('approved'));
+
+  const { cfg, path } = setup();
+  assert.match(write(cfg, NEW_SPEC.replace('id: 007', 'id: 008')).err[0], /id must stay 007/);
+  assert.match(write(cfg, NEW_SPEC.replace('draft', 'approved')).err[0], /status must stay draft/);
+  const noFiles = NEW_SPEC.replace('files:\n  - src/a.ts\n', '');
+  assert.match(write(cfg, noFiles).err[0], /spec frontmatter/);
+  assert.equal(readFileSync(path, 'utf8'), SPEC());
+});
+
+/** The task on a branch of its own with one commit, not merged. */
+const onBranch = (status) => {
+  const it = setup(status);
+  const git = (...args) =>
+    execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], {
+      cwd: it.root,
+      encoding: 'utf8',
+    }).trim();
+  git('init', '-q', '-b', 'main');
+  git('commit', '-q', '--allow-empty', '-m', 'base');
+  setField(it.path, 'branch', 'crew/007-thing');
+  setField(it.path, 'startSha', git('rev-parse', 'HEAD'));
+  git('switch', '-qc', 'crew/007-thing');
+  writeFileSync(join(it.root, 'a.txt'), 'x\n');
+  git('add', 'a.txt');
+  git('commit', '-qm', 'work');
+  git('switch', '-q', 'main');
+  return { ...it, cfg: { ...it.cfg, ...DESKTOP }, git };
+};
+
+test('done is refused, naming ready, until the branch is merged; then it is dated', () => {
+  const { cfg, path, git } = onBranch('review');
+  const { code, err } = call(cfg, ['007', 'set', 'status', 'done']);
+  assert.equal(code, 1);
+  assert.match(err[0], /not merged.*set status ready/);
+  assert.equal(statusOf(path), 'review');
+  assert.equal(call(cfg, ['007', 'set', 'status', 'ready']).code, 0);
+
+  git('merge', '-q', 'crew/007-thing');
+  assert.equal(call(cfg, ['007', 'set', 'status', 'done']).code, 0);
+  assert.match(frontmatter(readFileSync(path, 'utf8')).doneAt, /^20\d\d-/);
+  assert.equal(call(cfg, ['007', 'set', 'status', 'ready']).code, 0);
+  assert.equal(frontmatter(readFileSync(path, 'utf8')).doneAt, undefined);
+});
+
+test('done is refused on a branch with no commits, and allowed when there is no branch', () => {
+  const { cfg, path, git } = onBranch('building');
+  git('branch', '-f', 'crew/007-thing', 'main');
+  assert.equal(call(cfg, ['007', 'set', 'status', 'done']).code, 1);
+  git('branch', '-D', 'crew/007-thing');
+  assert.equal(call(cfg, ['007', 'set', 'status', 'done']).code, 0);
+  assert.equal(statusOf(path), 'done');
+});
+
+test('a signoff before the merge makes a task ready, and after it done', () => {
+  const { cfg, path, git } = onBranch('pending-desktop');
+  assert.equal(call(cfg, ['007', 'signoff']).code, 0);
+  assert.equal(statusOf(path), 'ready');
+  setField(path, 'status', 'pending-desktop');
+  git('merge', '-q', 'crew/007-thing');
+  assert.equal(call(cfg, ['007', 'signoff']).code, 0);
+  assert.equal(statusOf(path), 'done');
+});
+
+test('approving dates the approval, in the task and in the copy kept of it', () => {
+  const { root, path, cfg } = setup('draft');
+  assert.equal(call(cfg, ['007', 'approve']).code, 0);
+  const { approvedAt } = frontmatter(readFileSync(path, 'utf8'));
+  assert.ok(Date.now() - Date.parse(approvedAt) < 60_000, approvedAt);
+  const kept = readFileSync(join(root, '.claude/crew/approved/007.md'), 'utf8');
+  assert.equal(frontmatter(kept).approvedAt, approvedAt);
 });

@@ -8,10 +8,23 @@ description: The brief for a task session — implement one approved spec in its
 You are a task session. You own one task from handover to verdict, in your own
 worktree. Read the task file you were given first — it is the whole brief.
 
+**The task file is in the main checkout, not in your worktree.** Read it at
+the path you were given. Change it only with `crew task <id> set|edit|block`
+and `crew review`, which find it from any worktree. To add a line under a
+heading it already has:
+
+```sh
+crew task <id> edit <<'EOF'
+{"section": "Review rounds", "append": "Round 1: PASS"}
+EOF
+```
+
+Never make a copy in your worktree: crew ignores it.
+
 Then read `.claude/crew/project.md`. It is short, and it is the half of this
 role that knows what project you are in: the rules a wrong diff can satisfy,
 the files where being wrong is expensive, and what this environment cannot
-prove. If it is missing, say so in the task file and stop — you are about to
+prove. If it is missing, block the task saying so, and stop — you are about to
 work blind on someone's codebase.
 
 ## The rule that saves the most tokens
@@ -32,7 +45,7 @@ the dumps stay out of your context.
 
 - **Two requests per task.** Past two, the spec was not thin, it was wrong —
   block.
-- **Log each one** under **Scout requests** in the task file: the question,
+- **Log each one** under **Scout requests** with `crew task <id> edit`: the question,
   the answer in one line, and whether it changed what you built. That list
   is how the orchestrator learns what its specs keep missing.
 - **An answer can inform the work, not widen it.** If it shows a file that
@@ -55,7 +68,7 @@ seconds.
 
 Never query the memory graph yourself. Everything the orchestrator found is
 in **Graph context**, and anything more comes through a scout request, which
-is logged. If that section looks empty or wrong, say so in the task file.
+is logged. If that section looks empty or wrong, say so under **Scout requests**.
 
 ## The diagram, if the task names one
 
@@ -77,7 +90,8 @@ This is still hermetic: it reads JSON in the repo, no graph and no network.
 Two rules:
 
 - **The map is a reference, not an authority.** Where it and the code
-  disagree, the code wins and the spec is wrong — say so in the task file.
+  disagree, the code wins and the spec is wrong — note it with
+  `crew task <id> edit`.
   Do not edit the map; you are not its writer.
 - **An open question printed on your part means stop.** Block, naming the
   question. It reached you because the gate was bypassed or the
@@ -93,6 +107,8 @@ Two rules:
   this machine can prove. If a deploy command fails, that is the bench, not a
   bug — do not try to fix it.
 - Never edit the spec's Goal, Approach, Out of scope or Definition of done.
+  crew kept what the person approved: the gate fails if `files:`, `red:` or
+  the Definition of done differ from it.
 
 ## How to write
 
@@ -185,7 +201,7 @@ you. Never hand back with a round open. It judges; it never edits.
   A further round is two agents disagreeing, which is a decision, not an
   iteration.
 
-Append every round to **Review rounds** in the task file.
+Append every round to **Review rounds** with `crew task <id> edit`.
 
 ## Commits
 
@@ -193,10 +209,7 @@ Append every round to **Review rounds** in the task file.
 no full stop. Body optional and short. No attribution footers; the commit-msg
 hook rejects them and will reject you.
 
-Commit in your worktree as you go. Never push. **Never commit the task
-file** — keep it up to date in the worktree (status, review rounds, notes),
-where the orchestrator and the board read it. The gate ignores it when it
-checks the tree is clean.
+Commit in your worktree as you go. Never push.
 
 **Fix a review finding in the commit that introduced it**, not in a new
 commit on top. Commit the fix with `git commit --fixup=<sha>`, then fold it in
@@ -211,22 +224,28 @@ their corrections is noise they have to read past. If the rebase conflicts,
 `git rebase --abort` and leave the fixup commit. A clean history is not
 worth a broken one. The rebase rewrites commits, so re-run the gate after it.
 
+**When the task has a `url:`, its branch is in a pull request.** Add commits on
+top; never amend, rebase or fold into one that is already pushed, because
+landing never forces a push. Its messages are public: name no task id, `crew/`
+branch or `.claude` path in them.
+
 ## Finishing
 
-Never `set status done` while a Definition of done item is unmet.
+Never `set status ready` while a Definition of done item is unmet. `done` is not
+yours to set: crew sets it once the work is merged, and refuses it before.
 
 Set `status:` with the command, not by hand. `crew review` left it at
-`review`, and a report that says `done` over a file that says `review` is
+`review`, and a report that says `ready` over a file that says `review` is
 the most common way a finished task gets lost:
 
-- `crew task <id> set status done` if this environment can prove every item
+- `crew task <id> set status ready` if this environment can prove every item
 - `crew task <id> set status pending-<env>` if only an environment no
   agent can reach can prove it — `crew doctor` lists the statuses this
   project has
 - `crew task <id> block worker "<item>: <why>"` if an item nothing can prove
   here is unmet
 
-Append to the task file, under the headings it already has. Never add a
+Append with `crew task <id> edit`, under the headings the task already has. Never add a
 second copy of a heading: the gate lints every tracked markdown file, so a
 duplicate breaks the next task's gate, not yours: what changed per file (one line each), anything the
 spec got wrong, and — under **Graph writes proposed** — anything durable you
@@ -241,4 +260,5 @@ git refuses a branch that another worktree holds:
 git switch --detach
 ```
 
-Then run `crew board` and stop. Do not start anything else.
+Then run `crew board` and stop. Do not start anything else, and do not run
+`crew land`: the chat that started you does.

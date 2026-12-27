@@ -5,9 +5,11 @@
 // Naming the ceiling up front is cheaper than three agents rediscovering it.
 
 import { accessSync, constants, existsSync } from 'node:fs';
-import { delimiter, join, relative, resolve } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { branches, currentBranch, gitLines } from '../lib/git.js';
-import { declaredFiles, readTask, readTasks } from '../lib/task.js';
+import { findTask } from '../lib/handover.js';
+import { declaredFiles, readTasks } from '../lib/task.js';
+import { mainRoot } from '../lib/worktrees.js';
 
 /** Is this executable on PATH? Resolved without a shell. */
 export const onPath = (bin) => {
@@ -76,8 +78,8 @@ export const findCollisions = (cfg, task) => {
   if (!declared.length) return [];
 
   const finished = new Set(
-    readTasks(join(cfg.root, cfg.tasksDir))
-      .filter((other) => other.meta.status === 'done')
+    readTasks(join(mainRoot(cfg), cfg.tasksDir))
+      .filter((other) => ['ready', 'done'].includes(other.meta.status))
       .map((other) => other.meta.branch)
       .filter(Boolean),
   );
@@ -115,8 +117,12 @@ const collisions = (cfg, taskArg) => {
     return 2;
   }
 
-  const path = resolve(cfg.root, taskArg);
-  const hits = findCollisions(cfg, readTask(path, relative(cfg.root, path)));
+  const task = findTask(cfg, taskArg);
+  if (!task) {
+    console.error(`collisions: no task "${taskArg}"`);
+    return 2;
+  }
+  const hits = findCollisions(cfg, task);
   for (const hit of hits) console.log(`${hit.branch}  ${hit.commit}  [${hit.path}]`);
 
   if (hits.length) {

@@ -205,7 +205,7 @@ test('an edit to the lines the overlay patches is refused, not folded into a tas
   assert.match(r.err, /touch the lines the overlay's patch\.diff changes/);
 });
 
-test("with the task's worktree here, keep folds the edit there and notes it in that copy of the task", () => {
+test("with the task's worktree here, keep folds the edit there and notes it in the task's one file", () => {
   const { root, dir, cfg } = fixture();
   const tree = `${root}-007`;
   sh(root, 'worktree', 'add', '-q', tree, 'crew/007-thing');
@@ -219,7 +219,7 @@ test("with the task's worktree here, keep folds the edit there and notes it in t
     'feat: add four',
     'feat: shout two',
   ]);
-  assert.match(read(join(tree, '.claude', 'tasks', '007-thing.md')), /Hand edit from the preview/);
+  assert.match(read(join(root, '.claude', 'tasks', '007-thing.md')), /Hand edit from the preview/);
 });
 
 test('status reads the edits without writing, so a running stack is not reloaded by a poll', () => {

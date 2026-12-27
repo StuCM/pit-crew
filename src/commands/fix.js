@@ -3,8 +3,11 @@
 import { join } from 'node:path';
 import { applySuggestions } from '../lib/agent.js';
 import { readTasks } from '../lib/task.js';
+import { mainRoot } from '../lib/worktrees.js';
 
-export const run = async (cfg, [id] = []) => {
+export const run = async (config, [id] = []) => {
+  // Its suggestions and the task's one file are in the main checkout.
+  const cfg = { ...config, root: mainRoot(config) };
   const task = readTasks(join(cfg.root, cfg.tasksDir)).find((t) => t.id === String(id));
   if (!task) {
     console.error(id ? `fix: no task ${id}` : 'usage: crew fix <id>');

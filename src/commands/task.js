@@ -5,12 +5,16 @@
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { statuses } from '../lib/config.js';
-import { clearField, readTask, readTasks, setField } from '../lib/task.js';
+import { branchTip } from '../lib/git.js';
+import { findTask } from '../lib/handover.js';
+import { clearField, frontmatter, readTask, readTasks, setField } from '../lib/task.js';
+import { loadSchema, validate } from '../lib/schema.js';
 import { taskView } from '../lib/wall.js';
 import { run as logEvent } from './log.js';
 import { run as renderBoard } from './board.js';
 import { templateText } from './init.js';
-import { mainRoot, openRaised, saveWork } from './work.js';
+import { openRaised, saveWork } from './work.js';
+import { branchMerged, DONE_DIR, inFlightCopy, mainRoot, saveApproved } from '../lib/worktrees.js';
 import { readWorks } from '../lib/wall.js';
 
 // Who can stop a task. The pit wall and the board show this beside the
@@ -19,13 +23,14 @@ export const BLOCKERS = ['worker', 'reviewer', 'rounds', 'scope', 'challenger', 
 
 const USAGE = `usage: crew task new <slug> [--work <slug>] [--title <title…>]
        crew task <id> set <status|model|env> <value>
-       crew task <id> approve
+       crew task <id> approve    (again after changing an approved or blocked one)
        crew task <id> signoff    (from a pending-<env> status)
        crew task <id> sendback   (from blocked)
        crew task <id> block <who> <reason…>   (who: ${BLOCKERS.join('|')})
        crew task <id> question [--affects 025,026] [--evidence <text>] <question…>
                             (a reviewer's doubt about the group's approach)
-       crew task <id> edit    (JSON on stdin: {"old","new"} or {"section","append"})`;
+       crew task <id> edit    (JSON on stdin: {"old","new"} or {"section","append"})
+       crew task <id> write   (a whole draft spec, markdown on stdin)`;
 const FENCE = /^---\r?\n[\s\S]*?\r?\n---\r?\n?/;
 const MODEL_ID = /^(opus|sonnet|haiku|claude-[a-z0-9.-]+)$/;
 
@@ -115,7 +120,7 @@ export const reserveId = (root, tasksDir) => {
     ...numbers(readdirSync(dir)),
     ...readTasks(join(root, tasksDir)).map((t) => Number(t.id) || 0),
     // Filed by crew tidy: finished, but their ids stay taken.
-    ...readTasks(join(root, tasksDir, 'done')).map((t) => Number(t.id) || 0),
+    ...readTasks(join(root, tasksDir, DONE_DIR)).map((t) => Number(t.id) || 0),
   ];
   for (let n = Math.max(0, ...taken) + 1; ; n++) {
     const id = String(n).padStart(3, '0');
@@ -171,6 +176,39 @@ const newTask = (cfg, args) => {
   return 0;
 };
 
+// Why the task cannot go on yet: the question it raised has no answer. Null if it can.
+const unanswered = (cfg, task) => {
+  const work = task.meta.work && readWorks(mainRoot(cfg)).find((w) => w.slug === task.meta.work);
+  const open = work ? openRaised(work).find((r) => r.task === task.id) : null;
+  if (!open) return null;
+  const n = work.raised.indexOf(open) + 1;
+  return `its question is unanswered: crew work ${work.slug} answer r${n} "<answer>"`;
+};
+
+// Done carries when it became done; any other status has no such date.
+const setStatus = (path, status) => {
+  setField(path, 'status', status);
+  if (status === 'done') setField(path, 'doneAt', new Date().toISOString());
+  else clearField(path, 'doneAt');
+};
+
+// Why the task cannot be called done: crew says that, once its branch is merged. Null if it can.
+const notMerged = (cfg, task) => {
+  const { branch } = task.meta;
+  if (!branchTip(branch, cfg.root) || branchMerged(cfg, task)) return null;
+  return (
+    `${branch} is not merged, or has no work on it. A finished task is \`ready\` ` +
+    `(crew task ${task.id} set status ready), and crew marks it done once it is merged. ` +
+    'If the work was done elsewhere, delete the branch first'
+  );
+};
+
+const markApproved = (path) => {
+  setField(path, 'status', 'approved');
+  clearField(path, 'blocked');
+  clearField(path, 'blocked-by');
+};
+
 export const run = (cfg, [id, verb, ...rest] = [], input) => {
   if (id === 'new')
     return newTask(
@@ -178,34 +216,47 @@ export const run = (cfg, [id, verb, ...rest] = [], input) => {
       [verb, ...rest].filter((a) => a !== undefined),
     );
   if (!id || !verb) return refuse(USAGE);
-  const task = readTasks(join(cfg.root, cfg.tasksDir)).find((t) => t.id === String(id));
+  const task = findTask(cfg, id);
   if (!task) return refuse(`no task ${id}`);
+  if (task.filed) return refuse(`task ${task.id} is done and filed as ${task.file}`);
 
   if (verb === 'set') {
     const [key, value] = rest;
     const wrong = checkField(cfg, key, value);
     if (wrong) return refuse(wrong);
-    setField(task.path, key, value);
+    if (key !== 'status') setField(task.path, key, value);
+    else {
+      const why = value === 'done' ? notMerged(cfg, task) : null;
+      if (why) return refuse(why);
+      setStatus(task.path, value);
+      const copy = value === 'done' && inFlightCopy(cfg, task);
+      if (copy && copy !== task.path) setStatus(copy, value);
+    }
   } else if (verb === 'approve') {
-    if (task.meta.status !== 'draft') return refuse(`task is ${task.meta.status}, not draft`);
-    setField(task.path, 'status', 'approved');
+    if (!['draft', 'approved', 'blocked'].includes(task.meta.status))
+      return refuse(`task is ${task.meta.status}, not draft, approved or blocked`);
+    const open = unanswered(cfg, task);
+    if (open) return refuse(open);
+    markApproved(task.path);
+    setField(task.path, 'approvedAt', new Date().toISOString());
+    if (!saveApproved(cfg, task))
+      console.log(`task: ${id} keeps its own copy in its worktree until it finishes`);
     logEvent(cfg, [task.path, 'spec']);
   } else if (verb === 'signoff') {
     const env = statuses(cfg)[task.meta.status]?.pendingEnv;
     if (!env) return refuse(`task is ${task.meta.status}, not waiting on an environment`);
-    setField(task.path, 'status', 'done');
+    const status = branchMerged(cfg, task) ? 'done' : 'ready';
+    // A copy left at pending would bring that status back.
+    for (const path of new Set([task.path, inFlightCopy(cfg, task)]))
+      if (path) setStatus(path, status);
+    if (status === 'ready')
+      console.log(`task: ${task.id} is signed off and ready; crew marks it done once it is merged`);
     logEvent(cfg, [task.path, `signoff ${env}`]);
   } else if (verb === 'sendback') {
     if (task.meta.status !== 'blocked') return refuse(`task is ${task.meta.status}, not blocked`);
-    const work = task.meta.work && readWorks(mainRoot(cfg)).find((w) => w.slug === task.meta.work);
-    const open = work ? openRaised(work).find((r) => r.task === task.id) : null;
-    if (open) {
-      const n = work.raised.indexOf(open) + 1;
-      return refuse(`its question is unanswered: crew work ${work.slug} answer r${n} "<answer>"`);
-    }
-    setField(task.path, 'status', 'approved');
-    clearField(task.path, 'blocked');
-    clearField(task.path, 'blocked-by');
+    const open = unanswered(cfg, task);
+    if (open) return refuse(open);
+    markApproved(task.path);
     logEvent(cfg, [task.path, 'sendback']);
   } else if (verb === 'block') {
     const [who, ...words] = rest;
@@ -241,6 +292,17 @@ export const run = (cfg, [id, verb, ...rest] = [], input) => {
     setField(task.path, 'blocked', `question: ${q}`.slice(0, 240));
     setField(task.path, 'blocked-by', 'reviewer');
     logEvent(cfg, [task.path, 'question']);
+  } else if (verb === 'write') {
+    if (task.meta.status !== 'draft') return refuse(`task is ${task.meta.status}, not draft`);
+    const text = input ?? readFileSync(0, 'utf8');
+    const meta = frontmatter(text);
+    for (const key of ['id', 'slug', 'branch'])
+      if (meta[key] !== task.meta[key]) return refuse(`${key} must stay ${task.meta[key]}`);
+    if (meta.status !== 'draft') return refuse('status must stay draft; approve it with `approve`');
+    const errors = validate(loadSchema('task'), meta);
+    if (errors.length) return refuse(`spec frontmatter: ${errors.join('; ')}`);
+    writeFileSync(task.path, text);
+    console.log(task.path);
   } else if (verb === 'edit') {
     let change;
     try {

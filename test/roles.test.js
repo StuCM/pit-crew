@@ -98,3 +98,10 @@ test('the role comes from the branch, then the claim, else none', () => {
   assert.equal(roleFor(cfg, 'main', null, null), null);
   assert.equal(roleFor(cfg, 'crew/999-gone', 's2', null), null);
 });
+
+test('a worker may not land its task, however crew is started', () => {
+  const ctx = { root: '/r', own: 'crew/007-thing' };
+  for (const line of ['crew land 7', 'cd x && npx crew land 7 pr', 'node src/cli.js land 7'])
+    assert.equal(checkWorkerCommand(line, ctx)?.rule, 'worker-land', line);
+  assert.equal(checkWorkerCommand('cat docs/crew land', ctx), null);
+});

@@ -5,12 +5,12 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { worktrees } from '../lib/changes.js';
 import { git, gitLines } from '../lib/git.js';
 import { findTask } from '../lib/handover.js';
 import { readWorks } from '../lib/wall.js';
-import { readLiveTasks } from '../lib/worktrees.js';
+import { mainRoot, readLiveTasks, taskPath } from '../lib/worktrees.js';
 import {
   applyOverlay,
   editsIn,
@@ -214,15 +214,14 @@ const foldInto = (cfg, task, files, patch) => {
   }
 
   // An edit no reviewer saw goes on the record where the reviewer's rounds are.
-  const rel = join(cfg.tasksDir, task.file);
-  const taskPath = existsSync(join(tree, rel)) && !temporary ? join(tree, rel) : task.path;
-  const text = readFileSync(taskPath, 'utf8');
+  const path = taskPath({ ...cfg, root: tree, home: mainRoot(cfg) }, basename(task.file));
+  const text = readFileSync(path, 'utf8');
   const fence = /^---\r?\n[\s\S]*?\r?\n---\r?\n?/.exec(text)?.[0] ?? '';
   const noted = editBody(text.slice(fence.length), {
     section: 'Review rounds',
     append: `Hand edit from the preview, not reviewed: ${files.join(', ')}${folded ? '' : ' (left as fixup! commits: the fold-in conflicted)'}`,
   });
-  if (!noted.error) writeFileSync(taskPath, fence + noted.body);
+  if (!noted.error) writeFileSync(path, fence + noted.body);
   return done({ ok: true, folded });
 };
 

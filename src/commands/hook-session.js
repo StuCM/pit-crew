@@ -10,13 +10,16 @@
 // A worker session is on a task branch and must implement, so it hears
 // nothing from this.
 
+import { spawn } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isMainCheckout } from '../lib/changes.js';
 import { git } from '../lib/git.js';
+import { readTasks } from '../lib/task.js';
 import { digestData, digestText, workText } from './digest.js';
 import { readClaim } from './orchestrator.js';
-import { ledBy } from './work.js';
+import { ledBy, mainRoot } from './work.js';
 
 export const CONTEXT = [
   'This repository uses crew (.claude/crew.config.json).',
@@ -102,13 +105,35 @@ const standing = (cfg, id, source) => {
   }
 };
 
-export const run = (cfg, _args, id = null, source = null) => {
+const CLI = fileURLToPath(new URL('../cli.js', import.meta.url));
+
+// Detached and unheard: the hook's stdout is its JSON, and it has ten seconds.
+const startSweep = (root) => {
+  try {
+    spawn(process.execPath, [CLI, 'tidy', '--worktrees'], {
+      cwd: root,
+      detached: true,
+      stdio: 'ignore',
+    })
+      .on('error', () => {})
+      .unref();
+  } catch {}
+};
+
+// By the task's `branch:` too: landing by PR renames the branch, and the prefix goes.
+const isTaskBranch = (cfg, branch) =>
+  branch.startsWith(cfg.branchPrefix) ||
+  (branch !== cfg.baseBranch &&
+    readTasks(join(mainRoot(cfg), cfg.tasksDir)).some((t) => t.meta.branch === branch));
+
+export const run = (cfg, _args, id = null, source = null, sweep = startSweep) => {
   exportPath();
   // symbolic-ref, not rev-parse: it names the branch even before its first commit.
   const branch = git(['symbolic-ref', '--short', 'HEAD'], cfg.root)?.trim() ?? '';
-  const onTask = branch.startsWith(cfg.branchPrefix);
+  const onTask = isTaskBranch(cfg, branch);
   // A worker, in its worktree: it implements, and hears nothing from this.
-  if (onTask && !isMainCheckout(cfg.root)) return 0;
+  const inMain = isMainCheckout(cfg.root);
+  if (onTask && !inMain) return 0;
   const idText = id ? ` Your session id is ${id}.` : '';
   const additionalContext = `${onTask ? `${wrongBranch(cfg, branch)} ` : ''}${CONTEXT} ${roleText(cfg, id)} ${WORKER}${idText}${standing(cfg, id, source)}`;
   process.stdout.write(
@@ -116,5 +141,6 @@ export const run = (cfg, _args, id = null, source = null) => {
       hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext },
     })}\n`,
   );
+  if (source === 'startup' && inMain) sweep(mainRoot(cfg));
   return 0;
 };

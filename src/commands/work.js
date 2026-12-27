@@ -6,14 +6,17 @@
 // remark made while thinking aloud as a decision — sit above any one spec, so
 // the gate sits there too.
 
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { worktrees } from '../lib/changes.js';
 import { statuses } from '../lib/config.js';
+import { loadSchema, validate } from '../lib/schema.js';
 import { readTasks, setField } from '../lib/task.js';
 import { readWorks, WORK_DIR } from '../lib/wall.js';
+import { DONE_DIR, mainRoot, saveApproved } from '../lib/worktrees.js';
 import { run as logEvent } from './log.js';
 import { run as renderBoard, waitReason } from './board.js';
+
+export { mainRoot };
 
 export const SHAPES = ['replace', 'extend', 'wrap', 'reuse', 'new'];
 
@@ -22,15 +25,10 @@ const USAGE = `usage: crew work                  every piece of work, with its t
        crew work <slug> approve   approve the card and every draft task in it
        crew work <slug> answer <c1|r1> <answer…>   the person's answer to a challenge point or a raised question
        crew work <slug> order <id,id,…>   the order to build in
-       crew work <slug> pilot <id|none>   build this one first; the rest wait until it is done
+       crew work <slug> pilot <id|none>   build this one first; the rest wait until it is ready
        crew work <slug> decide <text…> [--why <why…>] [--replaces <d1|b1>]   record a decision the person made, as they made it
+       crew work <slug> write   (the whole work file, JSON on stdin; creates it if none)
        crew work <slug> lead <session-id> [--force] | release   make a chat this work's lead`;
-
-/**
- * The checkout that holds the real work files. A worker runs in a worktree
- * whose .claude/ is a copy, and a question it raises must reach the person.
- */
-export const mainRoot = (cfg) => worktrees(cfg.root)[0]?.path ?? cfg.root;
 
 export const workPath = (root, slug) => join(root, WORK_DIR, `${slug}.json`);
 
@@ -133,6 +131,10 @@ export const currentDecisions = (work) => {
 /** Questions raised during the build that the person has not answered, holding these task ids. */
 export const openRaised = (work) => list(work?.raised).filter((r) => !r.answer);
 
+// Built and checked, whether or not it is merged yet.
+const isBuilt = (cfg, task) =>
+  task.meta.status === 'ready' || Boolean(statuses(cfg)[task.meta.status]?.terminal);
+
 /**
  * The pilot holding back a task, if any: one task built and checked first,
  * so a wrong approach costs one task rather than the group.
@@ -141,7 +143,7 @@ export const pilotHolds = (cfg, work, task) => {
   const pilot = work?.pilot && String(work.pilot);
   if (!pilot || pilot === task.id) return null;
   const it = tasksOf(cfg, work).find((t) => t.id === pilot);
-  if (!it || statuses(cfg)[it.meta.status]?.terminal) return null;
+  if (!it || isBuilt(cfg, it)) return null;
   return it;
 };
 
@@ -172,9 +174,12 @@ export const heldBy = (work, id) =>
 
 const list = (value) => (Array.isArray(value) ? value : value ? [value] : []);
 
-/** Its tasks, in the work file's `order:` first, then by id. */
+/** Its tasks, filed ones included, in the work file's `order:` first, then by id. */
 export const tasksOf = (cfg, work) => {
-  const mine = readTasks(join(cfg.root, cfg.tasksDir)).filter((t) => t.meta.work === work.slug);
+  const dir = join(mainRoot(cfg), cfg.tasksDir);
+  const mine = [...readTasks(dir), ...readTasks(join(dir, DONE_DIR))].filter(
+    (t) => t.meta.work === work.slug,
+  );
   const order = list(work.order).map(String);
   const at = (t) => (order.includes(t.id) ? order.indexOf(t.id) : order.length);
   return mine.sort((a, b) => at(a) - at(b) || a.id.localeCompare(b.id));
@@ -335,7 +340,34 @@ const decide = (cfg, work, args) => {
   return 0;
 };
 
-export const run = (cfg, [slug, verb, ...rest] = []) => {
+// Replaces a work file from JSON on stdin, so a chat that cannot Write under .claude/ can still.
+const write = (cfg, slug, input) => {
+  let work;
+  try {
+    work = JSON.parse(input ?? readFileSync(0, 'utf8'));
+  } catch {
+    console.error('work: stdin is not JSON');
+    return 1;
+  }
+  const errors = validate(loadSchema('work'), work);
+  if (errors.length) {
+    console.error(`work: ${errors.join('; ')}`);
+    return 1;
+  }
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(slug)) {
+    console.error(`work: "${slug}" is not a work slug`);
+    return 1;
+  }
+  const root = mainRoot(cfg);
+  mkdirSync(join(root, WORK_DIR), { recursive: true });
+  writeFileSync(workPath(root, slug), `${JSON.stringify(work, null, 2)}\n`);
+  console.log(workPath(root, slug));
+  return 0;
+};
+
+export const run = (config, [slug, verb, ...rest] = [], input) => {
+  const cfg = { ...config, root: mainRoot(config) };
+  if (slug && verb === 'write') return write(cfg, slug, input);
   const works = readWorks(cfg.root);
   if (!slug) {
     if (!works.length) console.log('work: none recorded in ' + WORK_DIR);
@@ -390,7 +422,7 @@ export const run = (cfg, [slug, verb, ...rest] = []) => {
         console.error(id ? `work: ${id} is not in ${slug}` : USAGE);
         return id ? 1 : 2;
       }
-      if (statuses(cfg)[it.meta.status]?.terminal) {
+      if (isBuilt(cfg, it)) {
         console.error(`work: ${id} is already ${it.meta.status}`);
         return 1;
       }
@@ -414,6 +446,12 @@ export const run = (cfg, [slug, verb, ...rest] = []) => {
   for (const t of drafts) {
     setField(t.path, 'status', 'approved');
     logEvent(cfg, [t.path, 'spec']);
+  }
+  // An approved task not yet started may have been edited since: this approves it as it stands.
+  for (const t of tasks) {
+    if (!['draft', 'approved'].includes(t.meta.status)) continue;
+    setField(t.path, 'approvedAt', new Date().toISOString());
+    saveApproved(cfg, t);
   }
   work.brief = { ...work.brief, approved: today() };
   work.stage = 'build';

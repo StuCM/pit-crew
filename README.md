@@ -10,7 +10,7 @@ owns — `.claude/crew.config.json` for the mechanics and
 ## The shape
 
 ```
-YOU — two gates: the spec, and the merge
+YOU — one gate: the spec. How finished work lands is a setting
  │
 COORDINATOR (one chat per repository)
  │   the overview, the priorities; starts each piece of work and hands it on
@@ -27,14 +27,16 @@ LEAD (one chat per piece of work)
  │        │                  then stamp the commit                [no model]
  │        │    crew review → spawns crew-reviewer (read-only), counted rounds
  │        │
- │  /crew:crew-close   crew gate --check → YOU APPROVE → merge → graph → tidy
+ │  /crew:crew-close   crew land: PR, branch or merge, as `land` says → graph
  │
 FRONT DOOR   crew front / crew digest: what needs you, in flight, decided, parked
 ```
 
-**Two human gates: the spec, and the merge.** Everything between them runs
-unattended, which is only safe because those two hold. Decisions are kept in
-the work file as they are made, so a compaction or a new chat loses nothing.
+**One human gate: the spec.** After it, a task is built, checked and reviewed
+unattended, and `crew land` does what the project's `land` setting says: open a
+pull request, merge it, or leave it on its branch for you, which is the default.
+Decisions are kept in the work file as they are made, so a compaction or a new
+chat loses nothing.
 
 ## Install
 

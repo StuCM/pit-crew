@@ -1,9 +1,11 @@
 // What a task actually touched, against the files its spec declared. Scope
 // creep becomes a diff rather than a judgement call.
 
-import { bookkeeping, declaredFiles, inScope, readTask } from '../lib/task.js';
+import { bookkeeping, declaredFiles, inScope } from '../lib/task.js';
 import { changedFiles, git, mergeBase } from '../lib/git.js';
-import { extname, relative, resolve } from 'node:path';
+import { extname } from 'node:path';
+import { findTask } from '../lib/handover.js';
+import { readApproved } from '../lib/worktrees.js';
 
 const COMMENT = /^\+?-?\s*(\/\/|\/\*|\*|#)/;
 
@@ -45,9 +47,12 @@ export const run = (cfg, [taskArg, baseArg]) => {
     return 2;
   }
 
-  const path = resolve(cfg.root, taskArg);
-  const task = readTask(path, relative(cfg.root, path));
-  const declared = declaredFiles(task);
+  const task = findTask(cfg, taskArg);
+  if (!task) {
+    console.error(`scope: no task "${taskArg}"`);
+    return 2;
+  }
+  const declared = declaredFiles(readApproved(cfg, task) ?? task);
 
   if (!declared.length) {
     console.error(`scope: ${task.file} declares no files: — nothing to check scope against`);

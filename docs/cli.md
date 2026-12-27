@@ -43,9 +43,11 @@ directly: the session hook puts the plugin's `bin/` on PATH.
 |---|---|
 | `crew task new <slug> [--work <slug>] [--title <title>]` | write the next task file, with an id no other chat can take |
 | `crew spec-template` | the task template |
-| `crew task <id> approve` / `set <status\|model\|env> <value>` | approve it, or set one field |
-| `crew task <id> signoff` / `sendback` | sign off a `pending-<env>` task, or send a blocked one back to build |
+| `crew task <id> approve` / `set <status\|model\|env> <value>` | approve it, or set one field; `done` is refused while the task's branch is not merged |
+| `crew task <id> signoff` / `sendback` | sign off a `pending-<env>` task (`ready`, or `done` if it is merged), or send a blocked one back to build |
 | `crew task <id> edit` | change the spec from JSON on stdin: `{"old","new"}` or `{"section","append"}` |
+| `crew task <id> write` | replace a draft spec with the markdown on stdin, checked against the task schema |
+| `crew work <slug> write` | write the work file from JSON on stdin, checked against the work schema |
 | `crew task <id> block <who> <reason>` | stop a task, saying who stopped it and why |
 | `crew task <id> question [--affects ids] <q>` | a reviewer's doubt about the group's approach: blocks the task and puts the question on the work's card |
 | `crew plan [task\|part]` | the plan map slice bearing on a task |
@@ -60,8 +62,21 @@ directly: the session hook puts the plugin's `bin/` on PATH.
 | `crew open <id> [--print]` | the task's worktree, on its branch, in your editor (`ide` in crew.local.json) |
 | `crew preview init` / `<id>` / `group <slug>` / `main` | the one running preview: create it, or point it at a task, a group merged over the base, or the base |
 | `crew preview status` / `keep [--to <id>]` / `drop` | the edits made in the preview; fold them into the task's commits, or throw them away |
-| `crew tidy [--dry-run]` | remove merged worktrees and branches, close finished work, file done tasks under `done/` |
+| `crew land <id> [pr\|branch\|merge]` | take a finished task where `land` says: open a pull request, leave the branch, or merge it into `baseBranch`; then remove its worktree. A mode given here overrides the config. See [workflow.md](workflow.md#how-finished-work-lands) |
+| `crew tidy [--dry-run]` | mark merged tasks `done`, remove their worktrees and branches, close finished work, file tasks done for `archiveAfterDays` under `done/`; lists other merged, clean worktrees for you to remove |
+| `crew tidy --worktrees` | the same after fetching the base branch, listing nothing; a chat starting in the main checkout runs this by itself |
 | `crew log <task> <event>` | append one line to the cost log |
+
+`crew land` removes a finished task's worktree when nothing is uncommitted, it is
+not locked, and its commits are on the task's branch or the base; the branch stays.
+`crew tidy` removes one only when its task is `done`, the commit its gate stamped
+is in the base branch (origin's, or with `land` set to `merge` or `branch` the local one too; a
+squash merge included), nothing is uncommitted and it is not locked. Ignored files inside, such as `node_modules` or a copied
+`.env`, go with it. A merged task still `pending-<env>` keeps its worktree,
+and its task file is copied to the main checkout so it can be signed off. Each change is a line in `.claude/crew/log.jsonl`, a
+removal with the sha to restore a branch from. Only one tidy runs at a time in a
+project: a second one stops at once. A filed task can still be read by its id, but no
+command changes it.
 
 ## The memory graph
 

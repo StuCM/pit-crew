@@ -53,3 +53,13 @@ test('CREW_GRAPH_CLI is honoured when it is a path', () => {
   });
   assert.doesNotMatch(got.stdout, /not on PATH/);
 });
+
+test('crew land is a command, and the help says what it takes', () => {
+  const { root } = sandboxWithFakeGraph(64);
+  const crew = (...args) =>
+    spawnSync(process.execPath, [CLI, ...args], { cwd: root, encoding: 'utf8' });
+  assert.match(crew('--help').stdout, /crew land <id> \[pr\|branch\|merge\]/);
+  const got = crew('land');
+  assert.equal(got.status, 2);
+  assert.match(got.stderr, /usage: crew land/);
+});

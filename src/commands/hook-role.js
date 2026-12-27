@@ -14,11 +14,15 @@ import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { isMainCheckout } from '../lib/changes.js';
 import { currentBranch } from '../lib/git.js';
 import {
+  checkAgentCommand,
   checkOrchestratorCommand,
   checkOrchestratorWrite,
+  checkPersonOnly,
   checkWorkerCommand,
+  inTaskTree,
   repoPath,
   roleFor,
+  taskTreeAt,
 } from '../lib/roles.js';
 import { readClaim } from './orchestrator.js';
 import { ledBy, mainRoot } from './work.js';
@@ -78,23 +82,31 @@ const refusal = (cfg, role, payload, branch) => {
   return found && { ...found, target: repoPath(cfg.root, path) };
 };
 
-export const run = (cfg, _args, payload = readStdin()) => {
-  if (!payload) return 0;
-  const branch = currentBranch(cfg.root);
-  const leading = Boolean(ledBy(cfg, payload.session_id));
-  const role = roleFor(
-    cfg,
-    branch,
-    payload.session_id,
-    readClaim(cfg),
-    !isMainCheckout(cfg.root),
-    leading,
-  );
+// A background agent's call, judged by the task worktree it acts on. Null if it acts on none.
+const asWorker = (cfg, payload) => {
+  const input = payload.tool_input ?? {};
+  const cwd = payload.cwd || cfg.root;
+  if (payload.tool_name !== 'Bash') {
+    const target = input.file_path || input.notebook_path;
+    // The scope hook holds the write itself.
+    const inTask = typeof target === 'string' && taskTreeAt(cfg, resolve(cwd, target));
+    return inTask ? { found: null } : null;
+  }
+  const treeAt = (dir) => {
+    const at = taskTreeAt(cfg, dir);
+    return at && { root: at.root, own: currentBranch(at.root) };
+  };
+  const { inTask, found } = checkAgentCommand(input.command, cwd, treeAt);
+  return inTask ? { found: found && { ...found, target: input.command } } : null;
+};
+
+// Log what a role is refused, and refuse it where the config enforces that role.
+const answer = (cfg, role, payload, check) => {
   // A lead is held to the orchestrator's rules unless roles.lead says otherwise.
   const mode = role && (cfg.roles?.[role] ?? cfg.roles?.orchestrator ?? 'off');
   if (!role || mode === 'off') return 0;
 
-  const found = refusal(cfg, role, payload, branch);
+  const found = check();
   if (!found) return 0;
 
   record(cfg, {
@@ -108,4 +120,32 @@ export const run = (cfg, _args, payload = readStdin()) => {
     action: mode === 'enforce' ? 'denied' : 'logged',
   });
   return mode === 'enforce' ? deny(found.reason) : 0;
+};
+
+export const run = (cfg, _args, payload = readStdin()) => {
+  if (!payload) return 0;
+  const command = payload.tool_name === 'Bash' ? payload.tool_input?.command : null;
+  const refused = checkPersonOnly(command);
+  // Before the role: a worker that has detached, or an agent outside any worktree, has none.
+  if (refused && (payload.agent_id || inTaskTree(cfg)))
+    return answer(cfg, 'worker', payload, () => ({ ...refused, target: command }));
+
+  // A background agent of a chat outside any task: the parent's branch says nothing about it.
+  const background = Boolean(payload.agent_id) && !taskTreeAt(cfg, cfg.root);
+  if (background) {
+    const worker = asWorker(cfg, payload);
+    if (worker) return answer(cfg, 'worker', payload, () => worker.found);
+  }
+
+  const branch = currentBranch(cfg.root);
+  const leading = Boolean(ledBy(cfg, payload.session_id));
+  const role = roleFor(
+    cfg,
+    branch,
+    payload.session_id,
+    readClaim(cfg),
+    !background && !isMainCheckout(cfg.root),
+    leading,
+  );
+  return answer(cfg, role, payload, () => refusal(cfg, role, payload, branch));
 };

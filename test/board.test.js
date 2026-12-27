@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execSync } from 'node:child_process';
+import { execFileSync, execSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { buildSections } from '../hooks/model.js';
 import { render, run } from '../src/commands/board.js';
 import { statuses } from '../src/lib/config.js';
 import { config, sandbox, task as taskFile, writeTask } from './helpers.js';
@@ -73,6 +74,20 @@ test('a branch that no longer exists is marked, not dropped', () => {
   const { text: live } = render([task('001', 'building')], known, ['crew/001-x'], cfg);
   assert.match(live, /\| crew\/001-x \|/);
   assert.ok(!live.includes('(gone)'));
+});
+
+test('a task branch renamed for its pull request is not called gone', () => {
+  const root = sandbox();
+  const git = (...args) => execFileSync('git', args, { cwd: root });
+  git('init', '-q', '-b', 'main');
+  git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'x');
+  git('branch', 'fix/thing');
+  writeTask(root, '007-a.md', '---\nid: 007\nstatus: ready\nbranch: fix/thing\n---\n# A\n');
+  writeTask(root, '008-b.md', '---\nid: 008\nstatus: ready\nbranch: fix/other\n---\n# B\n');
+  run(config(root), []);
+  const text = readFileSync(join(root, '.claude/tasks/BOARD.md'), 'utf8');
+  assert.match(text, /\| fix\/thing \|/);
+  assert.match(text, /\| fix\/other \*\(gone\)\* \|/);
 });
 
 test('a status crew does not know about is flagged rather than hidden', () => {
@@ -153,14 +168,18 @@ const boardJson = (root) => {
 
 const boardStatus = (root) => boardJson(root).tasks[0].status;
 
-test('an unmerged branch commit is what the board shows, in BOARD.md too', () => {
+test("a task file committed to the branch does not beat the main checkout's, and one BOARD.md is written", () => {
   const { root } = liveRepo('done');
-  assert.equal(boardStatus(root), 'done');
-  run(config(root), []);
+  const tree = `${root}-board`;
+  sh(root, `git worktree add -q ${tree} crew/007-thing`);
+  assert.equal(boardStatus(root), 'building');
+  assert.equal(boardStatus(tree), 'building');
+  run(config(tree), []);
   assert.match(
     readFileSync(join(root, '.claude', 'tasks', 'BOARD.md'), 'utf8'),
-    /\| 007 \| A thing \| `done`/,
+    /\| 007 \| A thing \| `building`/,
   );
+  assert.equal(existsSync(join(tree, '.claude', 'tasks', 'BOARD.md')), false);
 });
 
 test('--json emits the work titles by slug', () => {
@@ -208,12 +227,12 @@ test('a deleted branch falls back to the main checkout copy', () => {
   assert.equal(boardStatus(root), 'building');
 });
 
-test('a task file deleted in the worktree falls back to the branch copy', () => {
+test('a task file deleted in the worktree falls back to the main checkout copy', () => {
   const { root } = liveRepo('done');
   const tree = `${root}-wt2`;
   sh(root, `git worktree add -q ${tree} crew/007-thing`);
   rmSync(join(tree, '.claude', 'tasks', '007-thing.md'));
-  assert.equal(boardStatus(root), 'done');
+  assert.equal(boardStatus(root), 'building');
 });
 
 test('a gitignored task file is read from the worktree, never from the branch', () => {
@@ -228,4 +247,17 @@ test('a gitignored task file is read from the worktree, never from the branch', 
   mkdirSync(join(tree, '.claude', 'tasks'), { recursive: true });
   writeTask(tree, '007-thing.md', taskFile({ status: 'done' }));
   assert.equal(boardStatus(root), 'done');
+});
+
+test('a ready task is under waiting on you, not in flight, and in the pit wall among the finished', () => {
+  const tasks = [task('001', 'ready'), task('002', 'building')];
+  const { text } = render(tasks, known, [], cfg);
+  const [, waiting, flight] = text.split(/## (?:Waiting on you|In flight)/);
+  assert.match(waiting, /001 task 001.*waiting to be merged/);
+  assert.doesNotMatch(flight, /001/);
+  const wall = buildSections({ statuses: known, tasks: [{ id: '001', status: 'ready' }] });
+  assert.deepEqual(
+    wall.map((s) => [s.name, s.tasks.length]),
+    [['Done', 1]],
+  );
 });

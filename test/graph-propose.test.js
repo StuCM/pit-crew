@@ -1,9 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { run as graph } from '../src/commands/graph.js';
+import { WORK_DIR } from '../src/lib/wall.js';
+import { config, sandbox, writeTask } from './helpers.js';
 
 const SCRIPT = resolve('planning/scripts/graph_propose.py');
 
@@ -84,4 +87,28 @@ test('--only proposes just that decision plus hub and plan', () => {
   assert.deepEqual(nodes.map((n) => n.type).sort(), ['Concept', 'Decision', 'Task']);
   assert.ok(find(nodes, 'Decision', 'use sqlite'));
   assert.deepEqual(find(nodes, 'Task', 'my-plan').links.length, 2);
+});
+
+const filedSpec = (id) =>
+  `---\nid: ${id}\nstatus: done\nwork: smm\n---\n# T\n\n## Graph writes proposed\n- trap ${id}\n`;
+
+test("crew graph propose reads the proposals of the work's filed tasks too", () => {
+  const root = sandbox();
+  mkdirSync(join(root, WORK_DIR), { recursive: true });
+  mkdirSync(join(root, '.claude', 'tasks', 'done'));
+  writeFileSync(join(root, WORK_DIR, 'smm.json'), '{"title":"SMM"}');
+  writeTask(root, '024-a.md', filedSpec('024'));
+  writeTask(root, join('done', '023-b.md'), filedSpec('023'));
+  const out = [];
+  const { log } = console;
+  console.log = (line) => out.push(line);
+  try {
+    assert.equal(graph(config(root), ['propose', 'smm']), 0);
+  } finally {
+    console.log = log;
+  }
+  assert.match(
+    out.join('\n'),
+    /Task 024 proposed.*\n- trap 024[\s\S]*Task 023 proposed.*\n- trap 023/,
+  );
 });

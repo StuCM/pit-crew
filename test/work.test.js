@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   currentDecisions,
@@ -285,4 +285,42 @@ test('a work has one lead chat, a chat leads one work, and --force takes over', 
   assert.equal(ledBy(cfg, 'L2'), null);
   const saved = JSON.parse(readFileSync(join(root, WORK_DIR, 'a.json'), 'utf8'));
   assert.equal(saved.lead, undefined);
+});
+
+test('write creates and replaces the work file, and refuses bad input without writing', () => {
+  const { root, cfg } = setup({});
+  const file = join(root, WORK_DIR, 'fresh.json');
+  const write = (slug, text) => {
+    const out = [];
+    const err = [];
+    const { log, error } = console;
+    console.log = (line) => out.push(line);
+    console.error = (line) => err.push(line);
+    try {
+      return { code: run(cfg, [slug, 'write'], text), out, err };
+    } finally {
+      Object.assign(console, { log, error });
+    }
+  };
+
+  assert.equal(write('fresh', JSON.stringify({ title: 'First' })).code, 0);
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).title, 'First');
+  assert.equal(write('fresh', JSON.stringify({ title: 'Second' })).code, 0);
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).title, 'Second');
+
+  assert.match(write('../escape', JSON.stringify({ title: 'X' })).err[0], /not a work slug/);
+  assert.match(write('fresh', '{nope').err[0], /not JSON/);
+  assert.equal(write('fresh', JSON.stringify({ title: 7 })).code, 1);
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).title, 'Second');
+});
+
+test("a work's card still shows its tasks once they are filed", () => {
+  const { root, cfg, paths } = setup({ order: ['024', '025', '026'] });
+  mkdirSync(join(root, '.claude', 'tasks', 'done'));
+  writeFileSync(join(root, '.claude', 'tasks', 'done', '024-a.md'), spec('024', 'done'));
+  rmSync(paths[0]);
+  const { out } = call(cfg, ['smm']);
+  const at = (text) => out.findIndex((l) => l.includes(text));
+  assert.ok(at('024  done') > 0, out.join('\n'));
+  assert.ok(at('024  done') < at('025  draft'));
 });

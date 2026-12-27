@@ -8,6 +8,11 @@ description: Show the state of every task and what is worth doing next. Use when
 Cheap and mechanical. Start from the digest — do not read task bodies, and do
 not spawn anything.
 
+A `ready` task that has not been landed (it has no `url:`, and still has its
+worktree) finished in its own chat, or its chat was closed. If you are the
+coordinator or its lead, run `crew land <id>` for it, as
+`/crew:crew-run` step 6 says, before you report. Land nothing from a side chat.
+
 ```sh
 crew digest
 ```
@@ -28,7 +33,8 @@ a typo in a task file, not a new state.
 
 Then, in a couple of lines each, the three things the user actually wants:
 
-- **Waiting on them** — specs in `draft` needing approval, anything in a
+- **Waiting on them** — specs in `draft` needing approval, tasks that are
+  `ready` and wait on their branch or in a pull request to be merged, anything in a
   `pending-<env>` state needing an environment no agent can reach, anything
   escalated after the last review round. Put this first. It is the only
   category they can act on right now.
@@ -39,9 +45,9 @@ Then, in a couple of lines each, the three things the user actually wants:
 
 ## Housekeeping worth flagging
 
-- Worktrees with no matching task file, or branches whose task is `done` —
-  these are leftovers; offer to clean them up.
-- Tasks `done` but never merged, or `done` with no gate stamp — run
-  `crew doctor`, which names both.
+- Worktrees `crew tidy --dry-run` lists as left alone or yours to remove. Crew
+  clears the merged ones itself when a chat starts; offer to go through these.
+- Tasks `ready` or `done` with no gate stamp — run `crew doctor`, which names
+  them. Crew cannot tell that such a task is merged, so it keeps its worktree.
 - More than two tasks pending the same unreachable environment — that queue is
   backing up, and a batch is worth one trip rather than four.

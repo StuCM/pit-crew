@@ -152,7 +152,8 @@ finds the real files, call sites, helpers and tests, and asks the graph about
 those exact paths. It returns a page, with every line tagged by where it came
 from.
 
-Then **record it** in `.claude/crew/work/<slug>.json`, so the person can
+Then **record it** in `.claude/crew/work/<slug>.json` with
+`crew work <slug> write < file.json`, so the person can
 read it and open the files rather than scrolling back through this
 conversation:
 
@@ -240,6 +241,11 @@ this conversation.
 Keep **Constraints that bite here** to the rules that actually touch these
 files. The worker already reads `.claude/crew/project.md`; repeating it here
 costs tokens in every downstream agent and says nothing new.
+
+Draft the spec in the notes or scratch folder and install it with
+`crew task <id> write < spec.md`. Do the same for the work file's `brief` and
+`challenge`: `crew work <slug> write < file.json`. A chat that shares another
+chat's folder cannot Write or Edit under `.claude/`; these commands can.
 
 ## 5. Brief the work, and have it challenged
 

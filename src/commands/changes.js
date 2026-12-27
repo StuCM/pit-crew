@@ -8,7 +8,7 @@ import { commitChanges, suggestionTarget, taskChanges } from '../lib/changes.js'
 import { git } from '../lib/git.js';
 import { findTask } from '../lib/handover.js';
 import { readState, readWorks, safePath, writeState } from '../lib/wall.js';
-import { tasksOf } from './work.js';
+import { mainRoot, tasksOf } from './work.js';
 
 const MAX_LINES = 20000;
 const MAX_HITS = 60;
@@ -23,7 +23,7 @@ const USAGE = `usage: crew changes <id|slug>                  files and commits,
 const resolveTarget = (cfg, name) => {
   const task = /^\d+$/.test(name ?? '') && findTask(cfg, name);
   if (task) return { kind: 'task', title: task.title, tasks: [task] };
-  const work = readWorks(cfg.root).find((w) => w.slug === name);
+  const work = readWorks(mainRoot(cfg)).find((w) => w.slug === name);
   if (work) return { kind: 'group', title: work.title ?? work.slug, tasks: tasksOf(cfg, work) };
   return null;
 };

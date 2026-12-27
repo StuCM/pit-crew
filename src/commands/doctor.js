@@ -12,6 +12,7 @@ import { TASK_STATE, branches, git, gitLines } from '../lib/git.js';
 import { problems, statuses } from '../lib/config.js';
 import { loadSchema, validate } from '../lib/schema.js';
 import { readTasks } from '../lib/task.js';
+import { mainRoot } from '../lib/worktrees.js';
 import { WORK_DIR } from '../lib/wall.js';
 import { PARKED_FILE } from './park.js';
 import { onPath } from './preflight.js';
@@ -103,10 +104,11 @@ export const memoryProblems = (root, tasksDir) => {
 };
 
 export const run = (cfg) => {
+  const main = mainRoot(cfg);
   const notes = [];
   const fails = [];
 
-  for (const problem of problems(cfg)) fails.push(problem);
+  for (const problem of problems({ ...cfg, root: main })) fails.push(problem);
 
   const leaks = taskStateLeaks(cfg.root);
   if (leaks.tracked.length) {
@@ -190,7 +192,7 @@ export const run = (cfg) => {
   const known = statuses(cfg);
   const live = new Set(branches(cfg.root));
 
-  for (const task of readTasks(join(cfg.root, cfg.tasksDir))) {
+  for (const task of readTasks(join(main, cfg.tasksDir))) {
     if (!known[task.meta.status]) {
       fails.push(
         `${task.file}: status "${task.meta.status}" is not one of ${Object.keys(known).join(', ')}`,
@@ -199,14 +201,15 @@ export const run = (cfg) => {
     // Only while the branch is still around. A task whose branch is gone was
     // merged and cleaned up, and reporting its missing stamp is 20 lines of
     // history telling you nothing you can act on.
-    if (task.meta.status === 'done' && task.meta.gate !== 'pass' && live.has(task.meta.branch)) {
+    const { status, gate, branch } = task.meta;
+    if (['ready', 'done'].includes(status) && gate !== 'pass' && live.has(branch)) {
       notes.push(
-        `note: ${task.file} is done with no gate stamp — run \`crew gate\` before closing it`,
+        `note: ${task.file} is ${status} with no gate stamp — run \`crew gate\` before closing it`,
       );
     }
   }
 
-  for (const problem of memoryProblems(cfg.root, cfg.tasksDir)) fails.push(problem);
+  for (const problem of memoryProblems(main, cfg.tasksDir)) fails.push(problem);
 
   console.log(`crew: ${cfg.project || '(unnamed project)'} at ${cfg.root}`);
   console.log(`verify: ${cfg.verify || '(unset)'}`);

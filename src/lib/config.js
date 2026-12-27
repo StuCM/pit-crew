@@ -12,11 +12,16 @@ export const CONFIG_PATH = join('.claude', 'crew.config.json');
 export const LOCAL_PATH = join('.claude', 'crew.local.json');
 
 const ROLE_MODES = ['enforce', 'log', 'off'];
+export const LAND_MODES = ['pr', 'branch', 'merge'];
 
 export const DEFAULTS = {
   project: null,
   graphProject: null,
   baseBranch: 'main',
+  // What `crew land` does with a finished task. Unset leaves it on its branch, but counts as merged what pr does.
+  land: null,
+  // With land: pr, open a draft PR for a task only a person can check, rather than leaving its branch.
+  draftUnchecked: false,
   branchPrefix: 'crew/',
   worktreeDir: '..',
   tasksDir: '.claude/tasks',
@@ -51,6 +56,8 @@ export const DEFAULTS = {
   ide: null,
   // A piece of work untouched for longer than this is folded into one line of the digest.
   digest: { recentDays: 30 },
+  // A done task leaves the board for tasksDir/done/ after this many days; 0 is at once.
+  archiveAfterDays: 7,
   // enforce refuses, log only records what would have been refused (would-deny.jsonl), off ignores.
   roles: { worker: 'enforce', orchestrator: 'log' },
   log: '.claude/crew/log.jsonl',
@@ -72,13 +79,14 @@ const merge = (defaults, given) => {
 
 const asList = (value) => (Array.isArray(value) ? value : value == null ? [] : [value]);
 
-/** The statuses of the loop. Six are intrinsic; the rest come from config. */
+/** The statuses of the loop. Seven are intrinsic; the rest come from config. */
 export const statuses = (cfg) => {
   const out = {
     draft: { waitsOnUser: 'spec needs your approval before anyone starts' },
     approved: {},
     building: { inFlight: true },
     review: { inFlight: true },
+    ready: { waitsOnUser: 'passed; waiting to be merged' },
     blocked: { waitsOnUser: 'stopped — needs your call' },
     done: { terminal: true },
   };
@@ -150,6 +158,11 @@ export const problems = (cfg) => {
   }
   if (!(cfg.reviewRounds >= 1)) out.push('`reviewRounds` must be at least 1');
   if (!(cfg.digest.recentDays >= 1)) out.push('`digest.recentDays` must be at least 1');
+  if (cfg.land !== null && !LAND_MODES.includes(cfg.land))
+    out.push(`\`land\` is "${cfg.land}", not one of ${LAND_MODES.join(', ')}`);
+  if (typeof cfg.draftUnchecked !== 'boolean') out.push('`draftUnchecked` must be true or false');
+  if (!(Number.isInteger(cfg.archiveAfterDays) && cfg.archiveAfterDays >= 0))
+    out.push('`archiveAfterDays` must be a whole number of days, 0 or more');
   for (const [role, mode] of Object.entries(cfg.roles ?? {}))
     if (!ROLE_MODES.includes(mode))
       out.push(`\`roles.${role}\` is "${mode}", not one of ${ROLE_MODES.join(', ')}`);

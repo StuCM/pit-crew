@@ -5,8 +5,8 @@
 // agents disagreeing, which is a decision, not an iteration — so it is a
 // counter, not advice.
 
-import { relative, resolve } from 'node:path';
-import { readTask, setField } from '../lib/task.js';
+import { findTask } from '../lib/handover.js';
+import { setField } from '../lib/task.js';
 import { run as gate } from './gate.js';
 
 export const run = (cfg, [taskArg]) => {
@@ -15,8 +15,15 @@ export const run = (cfg, [taskArg]) => {
     return 2;
   }
 
-  const path = resolve(cfg.root, taskArg);
-  const task = readTask(path, relative(cfg.root, path));
+  const task = findTask(cfg, taskArg);
+  if (!task) {
+    console.error(`review: no task "${taskArg}"`);
+    return 2;
+  }
+  if (task.filed) {
+    console.error(`review: task ${task.id} is done and filed as ${task.file}`);
+    return 1;
+  }
   const rounds = Number(task.meta.rounds || 0);
 
   if (rounds >= cfg.reviewRounds) {
@@ -25,10 +32,14 @@ export const run = (cfg, [taskArg]) => {
     );
     console.error('        Say what the reviewer and you disagree about, in one line, and stop:');
     console.error(`        npx crew task ${task.id} block rounds "<the disagreement>"`);
-    setField(path, 'status', 'blocked');
-    setField(path, 'blocked-by', 'rounds');
+    setField(task.path, 'status', 'blocked');
+    setField(task.path, 'blocked-by', 'rounds');
     if (!task.meta.blocked)
-      setField(path, 'blocked', `${rounds} review rounds and still CHANGES — see Review rounds`);
+      setField(
+        task.path,
+        'blocked',
+        `${rounds} review rounds and still CHANGES — see Review rounds`,
+      );
     return 1;
   }
 
@@ -38,8 +49,8 @@ export const run = (cfg, [taskArg]) => {
     return 1;
   }
 
-  setField(path, 'rounds', rounds + 1);
-  setField(path, 'status', 'review');
+  setField(task.path, 'rounds', rounds + 1);
+  setField(task.path, 'status', 'review');
   console.log(`review: round ${rounds + 1} of ${cfg.reviewRounds} on ${task.file}`);
   console.log('        spawn crew-reviewer with the task file path and your diff.');
   return 0;
